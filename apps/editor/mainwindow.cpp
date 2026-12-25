@@ -27,8 +27,10 @@
 #include <QTextBlock>
 #include <QToolButton>
 #include <QVBoxLayout>
+#include <algorithm>
 #include <cmath>
 
+#include "helix/text.hpp"
 #include "helix/tuning.hpp"
 #include "reference.hpp"
 
@@ -472,8 +474,11 @@ void MainWindow::buildMenus() {
   add(edit, tr("Select &all cells"), [this] { if (document_->program()) canvas_->select(QRect(0, 0, document_->program()->width, document_->program()->height)); });
   edit->addSeparator();
   add(edit, tr("&Edit cell (F2)"), [this] { Q_EMIT canvas_->editRequested(); });
+  add(edit, tr("&Walker at cursor... (W)"), [this] { walkerDialog(); });
   add(edit, tr("Rotate anticlockwise (Q)"), [this] { rotateSelection(false); });
   add(edit, tr("Rotate clockwise (E)"), [this] { rotateSelection(true); });
+  edit->addSeparator();
+  add(edit, tr("Piece &settings..."), [this] { pieceDialog(); }, QKeySequence(Qt::CTRL | Qt::Key_I));
 
   QMenu* view = menuBar()->addMenu(tr("&View"));
   for (int i = 0; i < 7; ++i) add(view, viewName(static_cast<View>(i)), [this, i] { canvas_->setView(static_cast<View>(i)); }, QKeySequence(Qt::CTRL | static_cast<Qt::Key>(Qt::Key_1 + i)));
@@ -720,6 +725,7 @@ void MainWindow::keyPressEvent(QKeyEvent* e) {
     case Qt::Key_Down: canvas_->pan(0, 1); break;
     case Qt::Key_Q: rotateSelection(false); break;
     case Qt::Key_E: rotateSelection(true); break;
+    case Qt::Key_W: walkerDialog(); break;
     case Qt::Key_H: panels_->setVisible(!panels_->isVisible()); break;
     case Qt::Key_R: reset(); break;
     case Qt::Key_N: newDocument(); break;
@@ -798,6 +804,138 @@ void MainWindow::rotateSelection(bool clockwise) {
   if (document_->rotate(canvas_->selection(), clockwise, result)) canvas_->select(result);
 }
 
+// Both dialogs write ordinary source lines, so comments and undo keep working.
+void MainWindow::pieceDialog() {
+  if (!document_->isCurrent()) {
+    say(tr("Fix the source errors before changing the settings."));
+    return;
+  }
+  const ProgramPtr p = document_->program();
+  QDialog d(this);
+  d.setWindowTitle(tr("Piece settings"));
+  auto* form = new QFormLayout(&d);
+  const auto whole = [](const char* name, int low, int high, int value) {
+    auto* s = new QSpinBox;
+    s->setObjectName(QLatin1String(name));
+    s->setRange(low, high);
+    s->setValue(value);
+    return s;
+  };
+  const auto decimal = [](const char* name, double low, double high, double value) {
+    auto* s = new QDoubleSpinBox;
+    s->setObjectName(QLatin1String(name));
+    s->setDecimals(3);
+    s->setRange(low, high);
+    s->setValue(value);
+    return s;
+  };
+  auto* tempo = decimal("pieceTempo", 1, 999, p->milliBpm / 1000.0);
+  auto* root = decimal("pieceRoot", 1, 20000, p->root);
+  auto* seed = new QLineEdit(QString::number(p->seed));
+  seed->setObjectName("pieceSeed");
+  auto* width = whole("pieceWidth", 1, kMaxDimension, p->width);
+  auto* height = whole("pieceHeight", 1, kMaxDimension, p->height);
+  auto* edge = new QComboBox;
+  edge->addItems({QStringLiteral("wrap"), QStringLiteral("wall")});
+  edge->setCurrentIndex(static_cast<int>(p->boundary));
+  auto* meeting = new QComboBox;
+  for (int i = 0; i <= static_cast<int>(Collision::Mutate); ++i) meeting->addItem(text(collisionName(static_cast<Collision>(i))));
+  meeting->setCurrentIndex(static_cast<int>(p->collision));
+  form->addRow(tr("&Tempo, beats per minute"), tempo);
+  form->addRow(tr("&Root, Hz"), root);
+  form->addRow(tr("Random &seed"), seed);
+  form->addRow(tr("&Columns"), width);
+  form->addRow(tr("Ro&ws"), height);
+  form->addRow(tr("Grid &edge"), edge);
+  form->addRow(tr("When walkers &meet"), meeting);
+  auto* note = new QLabel(tr("A smaller grid drops the cells to the right and below. Undo brings them back."));
+  note->setWordWrap(true);
+  form->addRow(note);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  form->addRow(buttons);
+  connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+  connect(buttons, &QDialogButtonBox::accepted, &d, [&] {
+    std::vector<Document::Setting> changed;
+    if (tempo->value() != p->milliBpm / 1000.0) changed.push_back({"bpm", QString::number(tempo->value(), 'g', 10).toStdString()});
+    if (std::fabs(root->value() - p->root) > 0.0005) changed.push_back({"root", formatDecimal(root->value())});
+    if (seed->text() != QString::number(p->seed)) changed.push_back({"seed", seed->text().trimmed().toStdString()});
+    if (edge->currentIndex() != static_cast<int>(p->boundary)) changed.push_back({"boundary", edge->currentText().toStdString()});
+    if (meeting->currentIndex() != static_cast<int>(p->collision)) changed.push_back({"collision", meeting->currentText().toStdString()});
+    if (document_->configure(width->value(), height->value(), changed)) d.accept();
+    else note->setText(notice_->text());  // the dialog stays open to be corrected
+  });
+  d.exec();
+}
+
+void MainWindow::walkerDialog() {
+  if (!document_->isCurrent()) {
+    say(tr("Fix the source errors before changing walkers."));
+    return;
+  }
+  const ProgramPtr p = document_->program();
+  const QPoint at = canvas_->cursorCell();
+  const auto first = std::find_if(p->walkers.begin(), p->walkers.end(), [at](const WalkerDecl& w) { return w.x == at.x() && w.y == at.y(); });
+  const bool fresh = first == p->walkers.end();
+  const int index = fresh ? -1 : static_cast<int>(first - p->walkers.begin());
+  WalkerDecl w;
+  if (fresh) {
+    const auto taken = [&](const std::string& name) { return std::any_of(p->walkers.begin(), p->walkers.end(), [&](const WalkerDecl& o) { return o.name == name; }); };
+    for (int i = 0; w.name.empty() || taken(w.name); ++i) w.name = i < 26 ? std::string(1, static_cast<char>('A' + i)) : "W" + std::to_string(i + 1);
+    w.mode = p->walkers.back().mode;
+    w.instrument = p->walkers.back().instrument;
+  } else {
+    w = *first;
+  }
+  QDialog d(this);
+  d.setWindowTitle(fresh ? tr("Add a walker") : tr("Change walker %1").arg(index + 1));
+  auto* form = new QFormLayout(&d);
+  auto* note = new QLabel(tr("Starts at column %1, row %2.").arg(at.x()).arg(at.y()));
+  note->setWordWrap(true);
+  form->addRow(note);
+  auto* name = new QLineEdit(QString::fromStdString(w.name));
+  name->setObjectName("walkerName");
+  auto* heading = new QComboBox;
+  heading->setObjectName("walkerHeading");
+  static const char* headings[] = {"east", "south-east", "south", "south-west", "west", "north-west", "north", "north-east"};
+  for (const char* h : headings) heading->addItem(tr(h));
+  heading->setCurrentIndex(w.dir);
+  auto* mode = new QComboBox;
+  mode->addItems({tr("position in the grid (ABSOLUTE)"), tr("steps taken (RELATIVE)"), tr("instructions only (FREE)")});
+  mode->setCurrentIndex(static_cast<int>(w.mode));
+  auto* instrument = new QComboBox;
+  instrument->addItem(tr("none"));
+  for (const auto& i : p->instruments) instrument->addItem(QString::fromStdString(i.alias));
+  instrument->setCurrentIndex(w.instrument + 1);
+  form->addRow(tr("&Name"), name);
+  form->addRow(tr("&Heading"), heading);
+  form->addRow(tr("&Pitch follows"), mode);
+  form->addRow(tr("&Instrument"), instrument);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  buttons->button(QDialogButtonBox::Ok)->setText(fresh ? tr("Add") : tr("Change"));
+  form->addRow(buttons);
+  const auto finish = [&](bool ok) {
+    if (ok) d.accept();
+    else note->setText(notice_->text());
+  };
+  if (!fresh) {
+    auto* remove = buttons->addButton(tr("Remove"), QDialogButtonBox::DestructiveRole);
+    remove->setObjectName("walkerRemove");
+    remove->setAutoDefault(false);
+    connect(remove, &QPushButton::clicked, &d, [&] { finish(document_->removeWalker(index)); });
+  }
+  connect(buttons, &QDialogButtonBox::rejected, &d, &QDialog::reject);
+  connect(buttons, &QDialogButtonBox::accepted, &d, [&] {
+    w.name = name->text().trimmed().toStdString();
+    w.x = at.x();
+    w.y = at.y();
+    w.dir = heading->currentIndex();
+    w.mode = static_cast<Mode>(mode->currentIndex());
+    w.instrument = instrument->currentIndex() - 1;
+    finish(document_->setWalker(index, w));
+  });
+  d.exec();
+}
+
 void MainWindow::addBreakpointRow() {
   const QPoint c = canvas_->cursorCell();
   filling_ = true;
@@ -848,7 +986,7 @@ void MainWindow::updateBreakpoints() {
       ok = ok && okWalker;
     }
     if (!b.condition.empty()) {
-      const auto c = compileExpr(b.condition);
+      const auto c = compileExpr(b.condition, document_->program() ? &document_->program()->lets : nullptr);
       if (!c.result) {
         say(tr("Breakpoint condition: %1").arg(QString::fromStdString(c.error.message)));
         ok = false;

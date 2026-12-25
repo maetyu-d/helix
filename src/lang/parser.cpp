@@ -102,7 +102,8 @@ std::vector<Word> splitWords(const Line& line) {
 
 struct NameTables {
   std::unordered_map<std::string_view, int32_t> instruments, params, barriers;
-  explicit NameTables(const Program& p) {
+  const std::vector<LetDecl>* lets;
+  explicit NameTables(const Program& p) : lets(&p.lets) {
     for (size_t i = 0; i < p.instruments.size(); ++i) instruments.emplace(p.instruments[i].alias, static_cast<int32_t>(i));
     for (size_t i = 0; i < p.paramNames.size(); ++i) params.emplace(p.paramNames[i], static_cast<int32_t>(i));
     for (size_t i = 0; i < p.barriers.size(); ++i) barriers.emplace(p.barriers[i].name, static_cast<int32_t>(i));
@@ -258,7 +259,7 @@ class CellScanner {
   }
 
   Operand expression(size_t from, size_t to, std::string& canonical) {
-    ExprCompile c = compileExpr(line_.text.substr(from, to - from));
+    ExprCompile c = compileExpr(line_.text.substr(from, to - from), names_.lets);
     if (!c.result) line_.fail(c.error.code, c.error.message, from + c.error.offset, c.error.length);
     canonical += c.result->text;
     Operand a;
@@ -491,6 +492,20 @@ class Compiler {
       b.count = static_cast<uint32_t>(unsignedWord(line, w[2], 1, 128, "barrier count"));
       record(LineKind::Barrier, line, p.barriers.size());
       p.barriers.push_back(std::move(b));
+    } else if (key == "let") {
+      if (w.size() < 3) line.fail(Code::ARITY, "expected 'let NAME EXPRESSION'", 0, line.text.size());
+      LetDecl d;
+      d.name = identifier(line, w[1], "a name");
+      if (isExprWord(d.name)) line.fail(Code::DUPLICATE, "'" + d.name + "' already has a meaning in expressions", w[1].at, w[1].text.size());
+      for (const auto& other : p.lets)
+        if (other.name == d.name) line.fail(Code::DUPLICATE, "duplicate let '" + d.name + "'", w[1].at, w[1].text.size());
+      if (p.lets.size() >= kMaxLets) line.fail(Code::OUT_OF_RANGE, "at most 256 let lines", 0, line.text.size());
+      ExprCompile c = compileExpr(line.text.substr(w[2].at), &p.lets);
+      if (!c.result) line.fail(c.error.code, c.error.message, w[2].at + c.error.offset, c.error.length);
+      d.text = std::move(c.result->text);
+      d.code = std::move(c.result->code);
+      record(LineKind::Let, line, p.lets.size());
+      p.lets.push_back(std::move(d));
     } else if (key == "walker") {
       arity(line, w, 6, 7, "walker NAME X Y DIRECTION MODE [INSTRUMENT]");
       WalkerDecl d;

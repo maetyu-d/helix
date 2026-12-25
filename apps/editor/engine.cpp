@@ -185,7 +185,7 @@ void Engine::applyBreakpoints(sc::Player& p) {
     if (!b.enabled) continue;
     Ready r{b, {}};
     if (!b.condition.empty()) {
-      auto c = compileExpr(b.condition);
+      auto c = compileExpr(b.condition, &p.machine().program().lets);
       if (!c.result) {
         note("breakpoint condition ignored: " + c.error.message);
         continue;

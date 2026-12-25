@@ -70,6 +70,8 @@ class MainWindow : public QMainWindow {
   void say(const QString& text);
   void updateTitle();
   void connectDialog();
+  void pieceDialog();
+  void walkerDialog();
   bool running() const;
   bool ready();
 

@@ -119,6 +119,57 @@ TEST(expr, functions) {
   CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Max, 0}}, false}));
   CHECK(!verifyExpr({{{ExprOpCode::Random, 0}}, false}));
 }
+TEST(expr, lists) {
+  CHECK_EQ(eval("seq(0,7,8,9)"), 7);
+  CHECK_EQ(eval("seq(5,7,8,9)"), 9);
+  CHECK_EQ(eval("seq(-1,7,8,9)"), 9);
+  CHECK_EQ(eval("seq(0x80000000,4)"), 4);
+  CHECK_EQ(eval("1+seq(1,2,seq(1,30,40),5)*2"), 81);
+  CHECK_EQ(eval("0?pick(1,2):seq(1,3,4)"), 4);
+  CHECK_EQ(eval("pick(1,2,3)"), 3);  // the test environment draws the highest value
+  CHECK_EQ(eval("pick(6)"), 6);
+  CHECK_EQ(compileExpr("seq( n , 1 , (2+1) )").result->text, std::string("seq(n,1,2+1)"));
+  CHECK(exprError("seq(1)") == Code::ARITY);
+  CHECK(exprError("pick()") == Code::SYNTAX);
+  CHECK(exprError("seq(1,2") == Code::SYNTAX);
+  std::string longest = "pick(1";
+  for (int i = 0; i < 254; ++i) longest += ",1";  // 255 values and the pick
+  CHECK(compileExpr(longest + ")").result.has_value());
+  CHECK_EQ(exprError(longest + ",1)"), Code::EXPR_LIMIT);
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Sequence, 1}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Pick, 0}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Pick, INT32_MAX}}, false}));
+}
+TEST(source, let_names_an_expression) {
+  const std::string head = "helix 0.1\nsize 2 1\nwalker A 0 0 E FREE\n";
+  const std::string text = head + "let half beat/2 // note\nlet long half*3\ngrid {\n  PLAY(half*2) {long}\n}\n";
+  const auto c = compile(text);
+  REQUIRE(c.program != nullptr);
+  CHECK_EQ(c.program->lets.size(), size_t{2});
+  CHECK_EQ(formatProgram(*c.program), text);
+  // A let is one value: its own precedence never leaks into the use.
+  const auto sum = compile(head + "let sum 1 + 2\ngrid {\n  {sum*2} .\n}\n");
+  REQUIRE(sum.program != nullptr);
+  CHECK_EQ(sum.program->lets[0].text, std::string("1+2"));
+  CHECK(compileCell(*c.program, "PLAY(long)").ok);
+  CHECK(!compileCell(*c.program, "PLAY(longer)").ok);
+  const auto code = [&](const std::string& lets) {
+    const auto bad = compile(head + lets + "\ngrid {\n  . .\n}\n");
+    REQUIRE(!bad.diagnostics.empty());
+    return bad.diagnostics[0].code;
+  };
+  CHECK(code("let a1 1\nlet a1 2") == Code::DUPLICATE);
+  for (const char* taken : {"beat", "r3", "rand", "cell", "seq", "t"}) CHECK(code("let " + std::string(taken) + " 1") == Code::DUPLICATE);
+  CHECK(code("let one two\nlet two 1") == Code::UNKNOWN_NAME);  // only earlier names, so no cycles
+  CHECK(code("let me me") == Code::UNKNOWN_NAME);
+  CHECK(code("let one") == Code::ARITY);
+  CHECK(code("let 1a 2") == Code::SYNTAX);
+  CHECK(code("let one 1+") == Code::SYNTAX);
+  // Repeated doubling hits the operation limit instead of growing without bound.
+  std::string doubling = "let g0 1";
+  for (int i = 1; i < 12; ++i) doubling += "\nlet g" + std::to_string(i) + " g" + std::to_string(i - 1) + "+g" + std::to_string(i - 1);
+  CHECK(code(doubling) == Code::EXPR_LIMIT);
+}
 TEST(expr, verifier_rejects_bad_bytecode) {
   CHECK(!verifyExpr({}));
   CHECK(!verifyExpr({{{ExprOpCode::Add, 0}}, false}));

@@ -24,7 +24,19 @@ constexpr CallEntry kCalls[] = {{"cell", ExprCall::Cell}, {"hue", ExprCall::Hue}
                                 {"visits", ExprCall::Visits}};
 struct FunctionEntry { std::string_view text; ExprOpCode op; int arity; };
 constexpr FunctionEntry kFunctions[] = {{"min", ExprOpCode::Min, 2}, {"max", ExprOpCode::Max, 2},
-                                        {"abs", ExprOpCode::Abs, 1}, {"rand", ExprOpCode::Random, 1}};
+                                        {"abs", ExprOpCode::Abs, 1}, {"rand", ExprOpCode::Random, 1},
+                                        {"seq", ExprOpCode::Sequence, 0}, {"pick", ExprOpCode::Pick, 0}};  // 0 takes a list
+
+// r0 to r15, or -1.
+int registerIndex(std::string_view word) {
+  if (word.size() < 2 || word.size() > 3 || word[0] != 'r' || (word.size() == 3 && word[1] == '0')) return -1;
+  int index = 0;
+  for (char c : word.substr(1)) {
+    if (c < '0' || c > '9') return -1;
+    index = index * 10 + (c - '0');
+  }
+  return index < 16 ? index : -1;
+}
 
 enum class Tok : uint8_t { End, Number, Ident, Punct };
 struct Token { Tok kind = Tok::End; std::string_view text; size_t at = 0; uint32_t value = 0; };
@@ -48,7 +60,7 @@ bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
 class Parser {
  public:
-  explicit Parser(std::string_view text) : text_(text) { next(); }
+  Parser(std::string_view text, const std::vector<LetDecl>* lets) : text_(text), lets_(lets) { next(); }
 
   ExprCompile run() {
     ExprCompile out;
@@ -182,21 +194,20 @@ class Parser {
       next();
       f.text = std::string(t.text);
       if (is("(")) return call(t);
-      if (t.text.size() >= 2 && t.text[0] == 'r' && isDigit(t.text[1])) {
-        const std::string_view digits = t.text.substr(1);
-        int index = 0;
-        bool ok = digits.size() <= 2 && !(digits.size() == 2 && digits[0] == '0');
-        for (char c : digits) ok = ok && isDigit(c);
-        if (ok)
-          for (char c : digits) index = index * 10 + (c - '0');
-        if (ok && index < 16) { emit(f.ops, ExprOpCode::Register, index); return f; }
-      }
+      if (const int index = registerIndex(t.text); index >= 0) { emit(f.ops, ExprOpCode::Register, index); return f; }
       for (const auto& entry : kNames)
         if (entry.text == t.text) {
           if (entry.name == ExprName::RegionVisits) usesRegionVisits_ = true;
           emit(f.ops, ExprOpCode::Name, static_cast<int32_t>(entry.name));
           return f;
         }
+      if (lets_ != nullptr)
+        for (const auto& let : *lets_)
+          if (let.name == t.text) {
+            usesRegionVisits_ = usesRegionVisits_ || let.code.usesRegionVisits;
+            append(f.ops, let.code.ops);
+            return f;
+          }
       failAt(Code::UNKNOWN_NAME, "unknown name '" + std::string(t.text) + "' in expression", t.at, t.text.size());
     }
     if (is("(")) {
@@ -230,6 +241,7 @@ class Parser {
       }
     for (const auto& entry : kFunctions)
       if (entry.text == t.text) {
+        if (entry.arity == 0) return list(t, entry.op);
         const std::string wrong = std::string(t.text) + (entry.arity == 1 ? " takes one argument" : " takes two arguments");
         next();
         Fragment f = expression(kTernary);
@@ -251,6 +263,26 @@ class Parser {
         return f;
       }
     failAt(Code::UNKNOWN_NAME, "unknown function '" + std::string(t.text) + "'", t.at, t.text.size());
+  }
+
+  Fragment list(const Token& t, ExprOpCode op) {
+    const bool indexed = op == ExprOpCode::Sequence;
+    Fragment f;
+    f.text = std::string(t.text) + "(";
+    int32_t count = 0;
+    do {
+      next();
+      const Fragment item = expression(kTernary);
+      check();
+      append(f.ops, item.ops);
+      if (count++ != 0) f.text += ",";
+      f.text += item.text;
+    } while (is(","));
+    if (indexed && --count == 0) fail(Code::ARITY, "seq takes an index and at least one value");
+    expect(")");
+    emit(f.ops, op, count);
+    f.text += ")";
+    return f;
   }
 
   Fragment unary() {
@@ -345,6 +377,7 @@ class Parser {
   }
 
   std::string_view text_;
+  const std::vector<LetDecl>* lets_;
   size_t pos_ = 0;
   Token tok_;
   std::string lexError_;
@@ -354,7 +387,16 @@ class Parser {
 
 }  // namespace
 
-ExprCompile compileExpr(std::string_view text) { return Parser(text).run(); }
+ExprCompile compileExpr(std::string_view text, const std::vector<LetDecl>* lets) { return Parser(text, lets).run(); }
+
+bool isExprWord(std::string_view word) {
+  const auto listed = [word](const auto& table) {
+    for (const auto& entry : table)
+      if (entry.text == word) return true;
+    return false;
+  };
+  return registerIndex(word) >= 0 || listed(kNames) || listed(kCalls) || listed(kFunctions);
+}
 
 bool verifyExpr(const ExprCode& code) {
   // Jumps only go forward, so one pass sees every predecessor before its target.
@@ -386,6 +428,10 @@ bool verifyExpr(const ExprCode& code) {
         need = 2; delta = -1; break;
       case ExprOpCode::Negate: case ExprOpCode::LogicalNot: case ExprOpCode::BitNot:
       case ExprOpCode::Abs: case ExprOpCode::Random: need = 1; break;
+      case ExprOpCode::Sequence: case ExprOpCode::Pick:
+        if (op.arg < 1 || op.arg > static_cast<int32_t>(kMaxExprOps)) return false;
+        need = op.arg + (op.op == ExprOpCode::Sequence ? 1 : 0);
+        delta = 1 - need; break;
       case ExprOpCode::JumpIfZero: need = 1; delta = -1; break;
       case ExprOpCode::Jump: break;
       default:
@@ -416,6 +462,17 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
       case ExprOpCode::BitNot: stack[top - 1] = low32(~word(stack[top - 1])); continue;
       case ExprOpCode::Abs: if (stack[top - 1] < 0) stack[top - 1] = wrapNeg(stack[top - 1]); continue;
       case ExprOpCode::Random: stack[top - 1] = env.random(stack[top - 1]); continue;
+      case ExprOpCode::Sequence: {
+        top -= static_cast<size_t>(op.arg);
+        const int32_t i = stack[top - 1] % op.arg;  // negative indexes count back from the end
+        stack[top - 1] = stack[top + static_cast<size_t>(i < 0 ? i + op.arg : i)];
+        continue;
+      }
+      case ExprOpCode::Pick:
+        top -= static_cast<size_t>(op.arg);
+        stack[top] = stack[top + static_cast<size_t>(env.random(op.arg))];
+        ++top;
+        continue;
       case ExprOpCode::Jump: pc = static_cast<size_t>(op.arg) - 1; continue;
       case ExprOpCode::JumpIfZero:
         if (stack[--top] == 0) pc = static_cast<size_t>(op.arg) - 1;

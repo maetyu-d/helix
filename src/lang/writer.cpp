@@ -95,6 +95,7 @@ std::string formatProgram(const Program& p, const Grid& grid, TupleLookup lookup
         text = "barrier " + b.name + " " + std::to_string(b.count);
         break;
       }
+      case LineKind::Let: text = "let " + p.lets[line.index].name + " " + p.lets[line.index].text; break;
       case LineKind::Instrument: {
         const auto& i = p.instruments[line.index];
         text = "instrument " + i.alias + " " + quoted(i.path) + " " + quoted(i.definition) +

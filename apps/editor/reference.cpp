@@ -49,6 +49,8 @@ std::vector<ReferenceEntry> build() {
   static constexpr const char* names[][3] = {
       {"beat", "beat", "Ticks in one beat, so beat/2 is half a beat"}, {"rand(n)", "rand(", "Random whole number from 0 to n-1"},
       {"min(a,b)", "min(", "The smaller value"}, {"max(a,b)", "max(", "The larger value"}, {"abs(a)", "abs(", "The value without its sign"},
+      {"seq(i,a,b,...)", "seq(n,", "The i-th value of a list, starting again at the end. seq(n,0,2,4) steps once per note"},
+      {"pick(a,b,...)", "pick(", "One value of a list at random"},
       {"t", "t", "Current tick"}, {"n", "n", "Notes this walker has started"}, {"s", "s", "Instructions this walker has completed"},
       {"x", "x", "Column"}, {"y", "y", "Row"}, {"W", "W", "Grid width"}, {"H", "H", "Grid height"},
       {"k", "k", "Walker ID"}, {"d", "d", "Heading, 0-7 clockwise from east"}, {"f", "f", "Effective fifth"}, {"o", "o", "Effective octave"},

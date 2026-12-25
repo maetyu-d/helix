@@ -56,11 +56,11 @@ struct OperandTuple {
 // Records the order of lines and comments so the canonical writer can keep both.
 enum class LineKind : uint8_t {
   Comment, Header, Size, Origin, Root, Bpm, Ppqn, Seed, BoundaryLine, CollisionLine, Walker, Barrier,
-  Instrument, BindFreq, BindGate, BindOut, BindParam, InstrumentEnd, GridOpen, Row, GridClose
+  Instrument, BindFreq, BindGate, BindOut, BindParam, InstrumentEnd, GridOpen, Row, GridClose, Let
 };
 struct LayoutLine {
   LineKind kind{};
-  uint32_t index = 0;  // walker, barrier, instrument or row
+  uint32_t index = 0;  // walker, barrier, instrument, let or row
   uint32_t sub = 0;    // parameter within the instrument
   std::string comment;
 };
@@ -80,6 +80,7 @@ struct Program {
   std::vector<WalkerDecl> walkers;
   std::vector<InstrumentDecl> instruments;
   std::vector<BarrierDecl> barriers;
+  std::vector<LetDecl> lets;
   std::vector<std::string> paramNames;
   std::vector<OperandTuple> pool;  // [0] is empty, [1..64] are branch pairs
   Grid grid;

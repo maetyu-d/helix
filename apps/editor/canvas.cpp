@@ -78,7 +78,7 @@ void Canvas::setProgram(ProgramPtr p) {
       anchor_ = clamp(anchor_);
       cursor_ = clamp(cursor_);
     }
-    updateRange();
+    fitted_ ? fit() : updateRange();
   }
   announce();
   viewport()->update();

@@ -29,6 +29,7 @@ grid {
 | `collision NAME` | `PASS BOUNCE SWAP CROSS FUSE SPLIT MUTATE` | `PASS` |
 | `barrier NAME N` | `SYNC` group of 1-128 walkers | |
 | `walker NAME X Y DIR MODE [INSTRUMENT]` | IDs start at 1 in declaration order | |
+| `let NAME EXPR` | Name for an expression, see [below](#names-for-expressions) | |
 | `instrument ...` | See [supercollider.md](supercollider.md) | |
 
 Directions are `E SE S SW W NW N NE`, numbered 0-7 clockwise. x grows east and y grows south.
@@ -91,8 +92,21 @@ Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:
 | `cell(X,Y) hue(X,Y) light(X,Y) op(X,Y) visits(X,Y)` | Value, hue, lightness, opcode ID, own landing count |
 | `min(A,B) max(A,B) abs(A)` | Smaller, larger, value without its sign |
 | `rand(N)` | Random whole number from 0 to N-1. 0 if N is below 1 |
+| `seq(I,A,B,...)` | Value number I of the list, counting from 0 and starting again at the end |
+| `pick(A,B,...)` | One value of the list at random |
 
-`rand` draws from the walker's own generator, the one `?` and `SHUFFLE` use, so a piece repeats exactly for the same `seed`. A branch that is not taken draws nothing. Breakpoint conditions never draw.
+`seq(n,0,2,4)` steps on with every note. Every value in a list is worked out, even those not chosen.
+
+`rand` and `pick` draw from the walker's own generator, the one `?` and `SHUFFLE` use, so a piece repeats exactly for the same `seed`. A branch that is not taken draws nothing. Breakpoint conditions never draw.
+
+### Names for expressions
+
+```text
+let tune seq(n,0,2,1,3)
+let length n%4==0?beat:beat/2
+```
+
+A `let` line gives an expression a name for use in cells, breakpoint conditions and later `let` lines, as in `FIFTH(tune)`. It is worked out afresh at each use, by the walker that uses it, so it is a shorthand and not a stored value. A name cannot reuse a built-in name, and at most 256 are allowed. Each use counts its full length towards the 256 operations of the expression around it.
 
 ## Opcodes
 

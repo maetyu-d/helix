@@ -4,18 +4,23 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QSpinBox>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QCompleter>
+#include <QTimer>
 #include <QToolButton>
 #include <QtTest/QTest>
 #include <atomic>
@@ -601,4 +606,108 @@ int main(int argc, char** argv) {
   }
   std::printf("%d case(s), %d assertion(s), %d failed\n", ran, check::assertions(), failed);
   return failed != 0 || ran == 0 ? 1 : 0;
+}
+
+TEST(editor, settings_keep_comments_and_undo) {
+  Rig r(grid("size 3 2 // small\nbpm 90 // slow\nwalker A 0 0 E FREE\n", "  WAIT(1) . [3.1]. // top\n  // between\n  . 1 2 // low\n"));
+  Document& d = r.w.document();
+  const QString before = d.source();
+  REQUIRE(d.configure(5, 3, {{"bpm", "120.5"}, {"root", "220.0"}}));
+  CHECK_EQ(d.source(), grid("size 5 3 // small\nroot 220.0\nbpm 120.5 // slow\nwalker A 0 0 E FREE\n",
+                            "  WAIT(1) . [3.1]. . . // top\n  // between\n  . 1 2 . . // low\n  . . . . .\n"));
+  r.key(Qt::Key_Z, Qt::ControlModifier);
+  CHECK_EQ(d.source(), before);
+  REQUIRE(d.configure(2, 1, {}));
+  CHECK_EQ(d.source(), grid("size 2 1 // small\nbpm 90 // slow\nwalker A 0 0 E FREE\n", "  WAIT(1) . // top\n  // between\n// low\n"));
+  r.key(Qt::Key_Z, Qt::ControlModifier);
+  CHECK_EQ(d.source(), before);
+  // A refused change alters nothing.
+  CHECK(!d.configure(3, 2, {{"bpm", "0"}}));
+  CHECK(!d.configure(3, 2, {{"seed", "many"}}));
+  CHECK_EQ(d.source(), before);
+}
+
+TEST(editor, walker_edits) {
+  Rig r(grid("size 4 2\nwalker A 3 1 E FREE // lead\n", "  . . . .\n  . . . .\n"));
+  Document& d = r.w.document();
+  WalkerDecl w;
+  w.name = "B";
+  w.dir = 2;
+  w.mode = Mode::Relative;
+  REQUIRE(d.setWalker(-1, w));
+  CHECK(d.source().contains("walker A 3 1 E FREE // lead\nwalker B 0 0 S RELATIVE\n"));
+  w = d.program()->walkers[0];
+  w.dir = 6;
+  REQUIRE(d.setWalker(0, w));
+  CHECK(d.source().contains("walker A 3 1 N FREE // lead\n"));
+  w.name = "B";
+  CHECK(!d.setWalker(0, w));  // the name is taken
+  CHECK(!d.configure(3, 2, {}));  // a walker would fall off the grid
+  CHECK(r.label("notice").contains("outside the grid"));
+  REQUIRE(d.removeWalker(0));
+  CHECK_EQ(d.program()->walkers.size(), size_t{1});
+  CHECK(!d.removeWalker(0));  // a program needs one
+}
+
+namespace {
+// Runs `use` on the next modal dialog.
+template <class F> void inDialog(F use) {
+  auto* wait = new QTimer(qApp);
+  QObject::connect(wait, &QTimer::timeout, wait, [use, wait] {
+    auto* d = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+    if (d == nullptr) return;
+    wait->stop();
+    wait->deleteLater();
+    use(*d);
+    if (d->isVisible()) d->reject();
+  });
+  wait->start(5);
+}
+void press(QDialog& d, QDialogButtonBox::StandardButton b) { d.findChild<QDialogButtonBox*>()->button(b)->click(); }
+}  // namespace
+
+TEST(editor, dialogs_edit_the_piece) {
+  Rig r(grid("size 4 2\nwalker A 0 0 E FREE\n", "  WAIT(1) . . .\n  . . . .\n"));
+  r.key(Qt::Key_Right, Qt::ControlModifier);
+  inDialog([](QDialog& d) {
+    CHECK_EQ(d.findChild<QLineEdit*>("walkerName")->text(), QStringLiteral("B"));
+    CHECK(d.findChild<QPushButton*>("walkerRemove") == nullptr);
+    d.findChild<QLineEdit*>("walkerName")->setText("A");
+    press(d, QDialogButtonBox::Ok);
+    CHECK(d.isVisible());  // refused, so it stays open
+    d.findChild<QLineEdit*>("walkerName")->setText("lead");
+    d.findChild<QComboBox*>("walkerHeading")->setCurrentIndex(2);
+    press(d, QDialogButtonBox::Ok);
+  });
+  r.key(Qt::Key_W);
+  CHECK(r.w.document().source().contains("walker lead 1 0 S FREE\n"));
+  inDialog([](QDialog& d) { d.findChild<QPushButton*>("walkerRemove")->click(); });
+  r.key(Qt::Key_W);
+  CHECK(!r.w.document().source().contains("lead"));
+  inDialog([](QDialog& d) {
+    d.findChild<QDoubleSpinBox*>("pieceTempo")->setValue(97.5);
+    d.findChild<QSpinBox*>("pieceWidth")->setValue(6);
+    press(d, QDialogButtonBox::Ok);
+  });
+  r.key(Qt::Key_I, Qt::ControlModifier);
+  CHECK(r.w.document().source().contains("size 6 2\nbpm 97.5\n"));
+  CHECK_EQ(r.w.document().program()->milliBpm, 97500u);
+  // Opening and accepting without a change leaves the text alone.
+  const QString same = r.w.document().source();
+  inDialog([](QDialog& d) { press(d, QDialogButtonBox::Ok); });
+  r.key(Qt::Key_I, Qt::ControlModifier);
+  CHECK(QApplication::activeModalWidget() == nullptr);
+  CHECK_EQ(r.w.document().source(), same);
+}
+
+TEST(editor, let_change_needs_reset) {
+  Rig r(grid("size 3 1\nlet gap 5\nwalker A 0 0 E FREE\n", "  WAIT(gap) {gap} .\n"));
+  r.step();
+  auto* source = r.get<QPlainTextEdit>("source");
+  source->setPlainText(source->toPlainText().replace("gap 5", "gap 7"));
+  REQUIRE(r.w.document().isCurrent());
+  CHECK(r.label("transport").contains("reset"));
+  r.key(Qt::Key_R);
+  r.step();
+  CHECK(r.until([&] { return r.machine().walkers[0].wake == 7; }));
 }

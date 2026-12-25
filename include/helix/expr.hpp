@@ -15,7 +15,9 @@ enum class ExprOpCode : uint8_t {
   Add, Sub, Mul, Div, Rem, Shl, Shr, Lt, Le, Gt, Ge, Eq, Ne, And, Xor, Or,
   JumpIfZero,  // pops
   Jump,
-  Min, Max, Abs, Random
+  Min, Max, Abs, Random,
+  Sequence,  // arg values below them an index
+  Pick       // arg values
 };
 
 enum class ExprName : uint8_t {
@@ -47,6 +49,11 @@ struct ExprEnv {
   virtual int32_t random(int32_t bound) = 0;  // 0 to bound-1, or 0 without a draw when bound < 1
 };
 
+// A named expression. Its code is copied to every use, so it is evaluated there each time.
+struct LetDecl { std::string name, text; ExprCode code; };
+inline constexpr size_t kMaxLets = 256;
+bool isExprWord(std::string_view word);  // already means something in an expression
+
 struct ExprResult {
   ExprCode code;
   std::string text;  // canonical spelling
@@ -63,7 +70,7 @@ struct ExprCompile {
   std::optional<ExprResult> result;
   ExprError error;
 };
-ExprCompile compileExpr(std::string_view text);
+ExprCompile compileExpr(std::string_view text, const std::vector<LetDecl>* lets = nullptr);
 bool verifyExpr(const ExprCode& code);
 int32_t evalExpr(const ExprCode& code, ExprEnv& env);  // code must have passed verifyExpr
 

@@ -35,6 +35,12 @@ class Document : public QObject {
   bool paste(QPoint at, const QString& text);
   bool rotate(const QRect& r, bool clockwise, QRect& result);
 
+  // Declarations. One undo step each, and nothing changes unless the result compiles.
+  struct Setting { std::string key, value; };  // for example bpm and 96
+  bool configure(int width, int height, const std::vector<Setting>& changed);
+  bool setWalker(int index, const WalkerDecl& walker);  // index -1 adds one
+  bool removeWalker(int index);
+
   static bool sameDeclarations(const Program& a, const Program& b);
   static std::vector<CellText> changedCells(const Program& from, const Program& to);
 
@@ -44,6 +50,9 @@ class Document : public QObject {
 
  private:
   void compileNow();
+  bool ready();
+  std::vector<std::string> lines() const;
+  bool replaceSource(const std::vector<std::string>& lines);
   QTextDocument* text_;
   QTimer timer_;
   QString path_;

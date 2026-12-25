@@ -316,3 +316,12 @@ TEST(vm, beat_follows_ppqn) {
   CHECK(m.walker(1)->stack == (std::vector<int32_t>{480, 360}));
   CHECK_EQ(m.walker(1)->wake, uint64_t{240});
 }
+
+TEST(vm, let_is_evaluated_at_each_use) {
+  Machine m = machine("seed 3\nlet roll rand(1000)\nlet tune seq(s,5,7,9)\nwalker A 0 0 E FREE", "{roll} {roll} {tune} WAIT(1) {tune} {pick(1,2,3)} @\n");
+  m.runUntil(5);
+  uint32_t s = seedFor(3, 1);
+  const auto first = static_cast<int32_t>(xorshift32(s) % 1000), second = static_cast<int32_t>(xorshift32(s) % 1000);
+  const auto chosen = static_cast<int32_t>(xorshift32(s) % 3) + 1;
+  CHECK(m.walker(1)->stack == (std::vector<int32_t>{first, second, 9, 7, chosen}));
+}
