@@ -114,7 +114,7 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 `examples/live/euclid.hlx` was played once the same way, with `--until 53760`: 285 notes, none late, nothing left behind. The user heard three different rhythms. Changing a `let` line during live sound has not been tried.
 
-`examples/live/dice.hlx` has only had a dry run. It has not been played aloud.
+`examples/live/dice.hlx` was played once the same way, with `--until 49920`: 203 notes, none late, nothing left behind. Whether it was heard is not yet confirmed.
 
 Run by hand the same day from the command line, against scsynth playing into a silent virtual device. These projects are not kept in the repository.
 
