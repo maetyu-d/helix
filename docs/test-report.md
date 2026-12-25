@@ -9,12 +9,12 @@ Revision 0.1.0, 25 December 2026. Apple M1, 8 cores, 16 GB, macOS 26.4, Apple cl
 | Release, clean copy, warnings as errors | 12 of 12 CTest suites passed |
 | Address and undefined-behaviour sanitisers, headless | 12 of 12 passed |
 | Release with editor | 13 of 13 passed |
-| Editor cases, address and undefined-behaviour sanitisers | 32 of 32 passed, each in its own process |
-| Editor cases, thread sanitiser | 32 of 32 passed, no races reported. The Qt kit itself is not instrumented |
+| Editor cases, address and undefined-behaviour sanitisers | 33 of 33 passed, each in its own process |
+| Editor cases, thread sanitiser | 33 of 33 passed, no races reported. The Qt kit itself is not instrumented |
 | `cmake --install` with editor | Installed app started with its own Qt, signature valid |
 | `cpack`, headless | Archive holds the CLI, docs and examples |
 
-The headless suites contain 147 cases. Every conformance case A01-D01 and T01-T04 has a test. All 101 opcodes execute.
+The headless suites contain 148 cases. Every conformance case A01-D01 and T01-T04 has a test. All 101 opcodes execute.
 
 Source, OSC, SynthDef and snapshot decoding get bounded random-input tests with fixed seeds. No coverage-guided fuzzer has been run. The reference traces were recorded by HELIX itself, so they detect changes but do not independently prove correctness.
 
@@ -114,7 +114,9 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 `examples/live/euclid.hlx` was played once the same way, with `--until 53760`: 285 notes, none late, nothing left behind. The user heard three different rhythms. Changing a `let` line during live sound has not been tried.
 
-`examples/live/dice.hlx` was played twice the same way, with `--until 49920`: 203 notes each time, none late, nothing left behind. The user heard it.
+`examples/live/dice.hlx` was played twice the same way, with `--until 49920`: 203 notes each time, none late, nothing left behind. The user heard it. It was then played from the editor on the same kind of server, through Connect and Play, and notes were seen starting and ending on the server.
+
+`examples/live/arc.hlx` has only had a dry run. It has not been played aloud.
 
 Run by hand the same day from the command line, against scsynth playing into a silent virtual device. These projects are not kept in the repository.
 

@@ -21,7 +21,9 @@ enum class ExprOpCode : uint8_t {
   Euclid,    // hits, steps, index
   Chance,    // percent
   Every,     // period, index
-  Clamp      // value, low, high
+  Clamp,     // value, low, high
+  Ramp,      // index, steps, from, to
+  Bounce     // index, steps
 };
 
 enum class ExprName : uint8_t {

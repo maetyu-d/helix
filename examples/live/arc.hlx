@@ -1,0 +1,20 @@
+helix 0.1
+// Shapes. The lead climbs four stacked fifths and comes back down, swelling over sixteen notes.
+// The bass moves once every two beats. Runs until stopped.
+size 5 2
+root 110.0
+bpm 96
+seed 3
+instrument sine "helix_live_test.scsyndef" "helix_live_test" gated {
+  freq freq
+  gate gate
+  out out 0
+  param amplitude amp 0.0 0.1 32768
+  param position pan -1.0 1.0 32768
+}
+walker lead 0 0 E FREE sine
+walker bass 0 1 E FREE sine
+grid {
+  ROOT OCT(2) FIFTH(seq(bounce(n,4),0,1,2,3)) SET(amplitude,ramp(n,16,8000,30000)) PLAY(beat/4)
+  ROOT OCT(1) FIFTH(seq(n,0,-1,0,1)) SET(amplitude,44000) PLAY(beat*2)
+}

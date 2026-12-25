@@ -98,6 +98,8 @@ Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:
 | `chance(P)` | 1 about P times in 100, otherwise 0. Each use is a new draw, also when P is 0 or 100 |
 | `every(N,I)` | 1 when I is a multiple of N, otherwise 0. 0 if N is below 1 |
 | `clamp(V,LOW,HIGH)` | V kept between LOW and HIGH. HIGH wins if LOW is above it |
+| `ramp(I,N,FROM,TO)` | FROM on step 0, TO on step N-1, evenly spaced between, then again from FROM. FROM if N is below 2 |
+| `bounce(I,N)` | Counts 0 up to N-1 and back down to 0, without repeating either end. 0 if N is below 2 |
 
 `seq(n,0,2,4)` steps on with every note. Every value in a list is worked out, even those not chosen.
 

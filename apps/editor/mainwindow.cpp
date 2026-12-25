@@ -34,6 +34,7 @@
 #include "helix/tuning.hpp"
 #include "completer.hpp"
 #include "reference.hpp"
+#include <QDir>
 #include "sourceedit.hpp"
 #include "theme.hpp"
 
@@ -41,6 +42,16 @@ namespace helix::editor {
 namespace {
 
 QString text(std::string_view s) { return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size())); }
+
+// The first of the places examples can be: inside the bundle, beside the program, the usual
+// shared folder, or the source tree this was built from.
+QString examplesDir() {
+  const QString app = QCoreApplication::applicationDirPath();
+  for (const QString& d : {app + QStringLiteral("/../Resources/examples"), app + QStringLiteral("/examples"),
+                           app + QStringLiteral("/../share/helix/examples"), QStringLiteral(HELIX_EXAMPLES_DIR)})
+    if (!QDir(d).entryList({QStringLiteral("*.hlx")}, QDir::Files).isEmpty()) return QDir(d).absolutePath();
+  return {};
+}
 
 constexpr int kBarHeight = 36;  // the view tabs and the panel tabs share one line
 
@@ -442,6 +453,19 @@ void MainWindow::buildMenus() {
     const QString p = QFileDialog::getOpenFileName(this, tr("Open"), {}, tr("HELIX (*.hlx);;All files (*)"));
     if (!p.isEmpty()) openFile(p);
   }, QKeySequence::Open);
+  // The pieces that come with HELIX, next to the SynthDef they play with.
+  QMenu* examples = file->addMenu(tr("Open &example"));
+  examples->setObjectName("examples");
+  const QDir pieces(examplesDir());
+  for (const QString& name : pieces.entryList({QStringLiteral("*.hlx")}, QDir::Files, QDir::Name)) {
+    const QString path = pieces.filePath(name);
+    QAction* a = examples->addAction(name);
+    connect(a, &QAction::triggered, this, [this, path] {
+      if (document_->isModified() && !confirmDiscard()) return;
+      openFile(path);
+    });
+  }
+  examples->setEnabled(!examples->isEmpty());
   const auto saveAs = [this] {
     const QString p = QFileDialog::getSaveFileName(this, tr("Save as"), document_->path(), tr("HELIX (*.hlx)"));
     if (!p.isEmpty()) saveTo(p);

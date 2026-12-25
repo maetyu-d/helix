@@ -12,7 +12,7 @@ Choices made where the specification was silent or allowed several readings.
 - FLOOD takes hue modulo 12 and lightness modulo 3.
 - DILATE copies whole cells.
 - Copying from outside a wall gives a grey dot and a `BOUNDS` warning.
-- `beat`, `rand`, `min`, `max`, `abs`, `seq`, `pick`, `euclid`, `chance`, `every`, `clamp`, the `let` line and opcode 100, `IF`, are additions to the specified expressions. They are purely additive: existing sources, opcode IDs, snapshots and traces are unchanged, and the header stays `helix 0.1`. An older build rejects a source that uses them with `UNKNOWN_NAME`.
+- `beat`, `rand`, `min`, `max`, `abs`, `seq`, `pick`, `euclid`, `chance`, `every`, `clamp`, `ramp`, `bounce`, the `let` line and opcode 100, `IF`, are additions to the specified expressions. They are purely additive: existing sources, opcode IDs, snapshots and traces are unchanged, and the header stays `helix 0.1`. An older build rejects a source that uses them with `UNKNOWN_NAME`.
 - `let` refers only to earlier `let` lines, so it cannot loop. The editor sends a changed `let` to a running session as edits of the cells that use it, with the names written out. A grid exported after that shows them written out too.
 - `rand` takes the generator word modulo N, like `SHUFFLE`. `abs` of the most negative number wraps to itself.
 
@@ -53,6 +53,7 @@ Choices made where the specification was silent or allowed several readings.
 - Direction instructions are drawn as arrows. Their spelling in the source and the Cell panel does not change.
 - A grid smaller than the view is centred.
 - Hovering over a cell shows its full instruction, what it does, its position, colour and value, and any walker on it.
+- File, Open example lists the pieces that come with HELIX. It looks inside the app bundle, beside the program, in `share/helix/examples`, then in the source tree it was built from.
 - The Source tab numbers its lines. A line with an error has its number on red and the line tinted.
 - A document that has never compiled cannot run, even if an earlier one could.
 - The `AGL` framework that Qt 6.8 lists is left out of the link. Current macOS SDKs cannot link it and nothing here uses it.

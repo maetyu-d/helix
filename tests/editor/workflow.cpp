@@ -566,6 +566,23 @@ TEST(editor, server_strip_follows_the_server_while_stopped) {
   CHECK(r.until([&] { return r.label("server").contains("no server"); }, 10000));
 }
 
+TEST(editor, examples_menu) {
+  Rig r;
+  auto* menu = r.w.findChild<QMenu*>("examples");
+  REQUIRE(menu != nullptr);
+  CHECK(menu->isEnabled());
+  QStringList names;
+  for (QAction* a : menu->actions()) names << a->text();
+  for (const char* piece : {"arc.hlx", "dice.hlx", "euclid.hlx", "round.hlx", "wander.hlx"}) CHECK(names.contains(QLatin1String(piece)));
+  REQUIRE(!menu->actions().isEmpty());
+  for (QAction* a : menu->actions()) {  // every one opens, compiles and finds its SynthDef
+    a->trigger();
+    CHECK(r.w.windowTitle().startsWith(a->text()));
+    CHECK(r.w.canvas().shownGrid() != nullptr);
+    CHECK(r.get<QLabel>("errors")->isHidden());
+  }
+}
+
 TEST(editor, every_action_is_in_a_menu) {
   Rig r;
   QStringList names;

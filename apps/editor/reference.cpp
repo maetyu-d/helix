@@ -55,6 +55,8 @@ std::vector<ReferenceEntry> build() {
       {"chance(p)", "chance(", "1 about p times in 100, otherwise 0"},
       {"every(n,i)", "every(", "1 when i is a multiple of n, otherwise 0. every(4,n) is true on every fourth note"},
       {"clamp(v,low,high)", "clamp(", "v kept between low and high"},
+      {"ramp(i,n,from,to)", "ramp(", "Goes evenly from one value to another over n steps, then starts again. i is the step"},
+      {"bounce(i,n)", "bounce(", "Counts 0 up to n-1 and back down. seq(bounce(n,4),0,1,2,3) plays a list forwards then backwards"},
       {"t", "t", "Current tick"}, {"n", "n", "Notes this walker has started"}, {"s", "s", "Instructions this walker has completed"},
       {"x", "x", "Column"}, {"y", "y", "Row"}, {"W", "W", "Grid width"}, {"H", "H", "Grid height"},
       {"k", "k", "Walker ID"}, {"d", "d", "Heading, 0-7 clockwise from east"}, {"f", "f", "Effective fifth"}, {"o", "o", "Effective octave"},

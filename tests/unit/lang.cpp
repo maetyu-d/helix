@@ -162,6 +162,28 @@ TEST(expr, chance_every_clamp) {
   CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Clamp, 0}}, false}));
   CHECK(verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Clamp, 0}}, false}));
 }
+TEST(expr, ramp_bounce) {
+  const auto run = [](const std::string& call, int count) {
+    std::string out;
+    for (int i = 0; i < count; ++i) out += std::to_string(eval(call + "(" + std::to_string(i) + ",4" + (call == "ramp" ? ",10,40)" : ")"))) + " ";
+    return out;
+  };
+  CHECK_EQ(run("ramp", 6), std::string("10 20 30 40 10 20 "));
+  CHECK_EQ(run("bounce", 8), std::string("0 1 2 3 2 1 0 1 "));
+  CHECK_EQ(eval("ramp(-1,4,10,40)"), 40);
+  CHECK_EQ(eval("ramp(1,3,9,0)"), 5);
+  CHECK_EQ(eval("ramp(7,1,3,9)+ramp(7,0,3,9)+ramp(7,-2,3,9)"), 9);
+  CHECK_EQ(eval("ramp(1,2,-0x7fffffff-1,0x7fffffff)"), 0x7fffffff);
+  CHECK_EQ(eval("ramp(0x7fffffff,0x7fffffff,0,0x7fffffff)"), 0);
+  CHECK_EQ(eval("bounce(-1,4)"), 1);
+  CHECK_EQ(eval("bounce(5,2)"), 1);
+  CHECK_EQ(eval("bounce(5,1)+bounce(5,0)+bounce(5,-3)"), 0);
+  CHECK_EQ(eval("bounce(0x7fffffff,0x7fffffff)"), 0x7ffffffd);
+  CHECK(exprError("ramp(1,2,3)") == Code::ARITY);
+  CHECK(exprError("bounce(1)") == Code::ARITY);
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Ramp, 0}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Bounce, 0}}, false}));
+}
 TEST(source, lets_can_be_written_out) {
   const auto c = compile("helix 0.1\nsize 3 1\nwalker A 0 0 E FREE\nlet one 1 + 2\nlet two one*r1\ngrid {\n  WAIT(two+(1)) {one} WAIT(4)\n}\n");
   REQUIRE(c.program != nullptr);

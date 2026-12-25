@@ -27,7 +27,8 @@ constexpr FunctionEntry kFunctions[] = {{"min", ExprOpCode::Min, 2}, {"max", Exp
                                         {"abs", ExprOpCode::Abs, 1}, {"rand", ExprOpCode::Random, 1},
                                         {"seq", ExprOpCode::Sequence, 0}, {"pick", ExprOpCode::Pick, 0},
                                         {"euclid", ExprOpCode::Euclid, 3}, {"chance", ExprOpCode::Chance, 1},
-                                        {"every", ExprOpCode::Every, 2}, {"clamp", ExprOpCode::Clamp, 3}};  // 0 takes a list
+                                        {"every", ExprOpCode::Every, 2}, {"clamp", ExprOpCode::Clamp, 3},
+                                        {"ramp", ExprOpCode::Ramp, 4}, {"bounce", ExprOpCode::Bounce, 2}};  // 0 takes a list
 
 // r0 to r15, or -1.
 int registerIndex(std::string_view word) {
@@ -256,7 +257,8 @@ class Parser {
     for (const auto& entry : kFunctions)
       if (entry.text == t.text) {
         if (entry.arity == 0) return list(t, entry.op);
-        static constexpr const char* counts[] = {"", " takes one argument", " takes two arguments", " takes three arguments"};
+        static constexpr const char* counts[] = {"", " takes one argument", " takes two arguments", " takes three arguments", " takes four arguments"};
+        static_assert(std::size(counts) == 5);  // one for every arity in kFunctions
         const std::string wrong = std::string(t.text) + counts[entry.arity];
         next();
         Fragment f = expression(kTernary);
@@ -445,7 +447,8 @@ bool verifyExpr(const ExprCode& code) {
         need = 2; delta = -1; break;
       case ExprOpCode::Negate: case ExprOpCode::LogicalNot: case ExprOpCode::BitNot:
       case ExprOpCode::Abs: case ExprOpCode::Random: case ExprOpCode::Chance: need = 1; break;
-      case ExprOpCode::Every: need = 2; delta = -1; break;
+      case ExprOpCode::Every: case ExprOpCode::Bounce: need = 2; delta = -1; break;
+      case ExprOpCode::Ramp: need = 4; delta = -3; break;
       case ExprOpCode::Sequence: case ExprOpCode::Pick:
         if (op.arg < 1 || op.arg > static_cast<int32_t>(kMaxExprOps)) return false;
         need = op.arg + (op.op == ExprOpCode::Sequence ? 1 : 0);
@@ -475,6 +478,21 @@ int32_t euclid(int32_t hits, int32_t steps, int32_t index) {
   if (i < 0) i += steps;
   return i * hits % steps < hits;
 }
+// From `from` on step 0 to `to` on the last step, then again.
+int32_t ramp(int32_t index, int32_t steps, int32_t from, int32_t to) {
+  if (steps < 2) return from;
+  int64_t i = index % steps;
+  if (i < 0) i += steps;
+  return static_cast<int32_t>(static_cast<uint32_t>(static_cast<uint64_t>(from + (static_cast<int64_t>(to) - from) * i / (steps - 1))));
+}
+// 0 up to steps-1 and back down without repeating the ends.
+int32_t bounce(int32_t index, int32_t steps) {
+  if (steps < 2) return 0;
+  const int64_t period = 2 * static_cast<int64_t>(steps) - 2;
+  int64_t i = index % period;
+  if (i < 0) i += period;
+  return static_cast<int32_t>(i < steps ? i : period - i);
+}
 }  // namespace
 
 int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
@@ -502,6 +520,10 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
         stack[top - 1] = euclid(stack[top - 1], stack[top], stack[top + 1]);
         continue;
       case ExprOpCode::Chance: stack[top - 1] = env.random(100) < stack[top - 1]; continue;  // always draws
+      case ExprOpCode::Ramp:
+        top -= 3;
+        stack[top - 1] = ramp(stack[top - 1], stack[top], stack[top + 1], stack[top + 2]);
+        continue;
       case ExprOpCode::Clamp:
         top -= 2;
         stack[top - 1] = std::min(std::max(stack[top - 1], stack[top]), stack[top + 1]);
@@ -540,6 +562,7 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
       case ExprOpCode::Or: l = low32(word(l) | word(r)); break;
       case ExprOpCode::Min: l = l < r ? l : r; break;
       case ExprOpCode::Every: l = l >= 1 && r % l == 0; break;
+      case ExprOpCode::Bounce: l = bounce(l, r); break;
       case ExprOpCode::Max: l = l > r ? l : r; break;
       default: break;
     }
