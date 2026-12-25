@@ -56,7 +56,7 @@ All 64 walkers of this random program end in a fault by tick 723, so it is a loa
 ## Known limitations
 
 - The live tests use two simple definitions, one gated and one one-shot.
-- The first [GitHub build](https://github.com/maetyu-d/helix/actions/runs/51803400542) passed the headless suites on Ubuntu 24.04 (release and sanitised), macOS 15 and Windows Server 2022. Its Linux editor job stopped at configure, because Ubuntu's Qt 6.4 lacks the packaging option used. That step is now skipped before Qt 6.5, not yet confirmed there.
+- The first [GitHub build](https://github.com/maetyu-d/helix/actions/runs/51803400542) passed the headless suites on Ubuntu 24.04 (release and sanitised), macOS 15 and Windows Server 2022. Its Linux editor job stopped at configure, because Ubuntu's Qt 6.4 lacks the packaging option used. That step is now skipped before Qt 6.5, and the [next build](https://github.com/maetyu-d/helix/actions/runs/51803797809) passed all 13 editor-build suites there, without a display.
 - The editor on Windows, live scsynth on Windows and Linux, and Intel Macs are untested.
 - The editor's Connect dialog has no automated test.
 - Editor tests use Qt's offscreen platform. On native macOS launching, drawing, menus, clicks and typing in the instruction field were checked. The completion list, other keys and VoiceOver were not.
