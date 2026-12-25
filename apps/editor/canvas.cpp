@@ -135,6 +135,12 @@ QString Canvas::cellLabel(int x, int y) const {
   return spelling(g->at(x, y), x, y);
 }
 
+// The declared name of a walker that the piece started with. Forked walkers have none.
+QString Canvas::walkerName(uint32_t id) const {
+  const ProgramPtr& p = state_.program ? state_.program : program_;
+  return p && id >= 1 && id <= p->walkers.size() ? QString::fromStdString(p->walkers[id - 1].name) : QString();
+}
+
 // Hovering shows what a cell holds in full, since a small cell may cut its arguments short.
 QString Canvas::cellTip(int x, int y) const {
   const Grid* g = shownGrid();
@@ -153,7 +159,10 @@ QString Canvas::cellTip(int x, int y) const {
   QStringList here;
   if (state_.machine)
     for (const Walker& w : state_.machine->walkers)
-      if (w.status == Status::Active && w.x == x && w.y == y) here << QString::number(w.id);
+      if (w.status == Status::Active && w.x == x && w.y == y) {
+        const QString name = walkerName(w.id);
+        here << (name.isEmpty() ? QString::number(w.id) : QStringLiteral("%1 (%2)").arg(name).arg(w.id));
+      }
   if (!here.isEmpty()) lines << tr("Walker %1 is here", nullptr, static_cast<int>(here.size())).arg(here.join(QStringLiteral(", ")));
   if (breakpoints_.count({x, y}) != 0) lines << tr("Breakpoint");
   return lines.join(QStringLiteral("<br>"));
@@ -600,7 +609,9 @@ void Canvas::paintEvent(QPaintEvent*) {
       const size_t shown = std::min<size_t>(here.size(), 3);
       for (size_t i = 0; i < shown; ++i) {
         const Walker& w = *here[i];
-        QString label = QString::number(w.id);
+        // The name if the cell has room for it beside the others, otherwise the number.
+        QString label = walkerName(w.id);
+        if (label.isEmpty() || view_ == View::State || pm.horizontalAdvance(label) + height * 1.7 > (right - r.left()) * (shown == 1 ? 0.9 : 0.45)) label = QString::number(w.id);
         if (view_ == View::State) label += w.status != Status::Active ? QStringLiteral(" end") : w.block != Block::None ? QStringLiteral(" ") + QString::fromUtf8(blockName(w.block).data(), static_cast<qsizetype>(blockName(w.block).size())) : QString();
         const double width = pm.horizontalAdvance(label) + 2 * arrow + height * 1.1;
         const QRectF pill(right - width, top, width, height);

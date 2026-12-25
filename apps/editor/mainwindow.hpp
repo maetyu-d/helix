@@ -86,6 +86,11 @@ class MainWindow : public QMainWindow {
   QTabBar* views_ = nullptr;
   QTabWidget* panels_ = nullptr;
   QWidget *inspector_ = nullptr, *stateTab_ = nullptr;
+  QStringList recentFiles() const;
+  void writeRecent(const QStringList& paths);
+  void noteRecent(const QString& path);
+  void rebuildRecent();
+  QMenu* recent_ = nullptr;
   QList<QAction*> gridActions_;  // nullptr marks a separator
   QLabel *position_ = nullptr, *fullText_ = nullptr, *meaning_ = nullptr, *sourceErrors_ = nullptr;
   QSpinBox *column_ = nullptr, *row_ = nullptr, *hue_ = nullptr, *light_ = nullptr;

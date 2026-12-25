@@ -58,7 +58,13 @@ struct ExprEnv {
 };
 
 // A named expression. Its code is copied to every use, so it is evaluated there each time.
-struct LetDecl { std::string name, text, expanded; ExprCode code; };
+// With parameters it is a pattern: every use writes its arguments into the body.
+struct LetDecl {
+  std::string name, text, expanded;
+  ExprCode code;
+  std::vector<std::string> params;
+};
+inline constexpr size_t kMaxLetParams = 8;
 inline constexpr size_t kMaxLets = 256;
 bool isExprWord(std::string_view word);  // already means something in an expression
 
@@ -79,7 +85,9 @@ struct ExprCompile {
   std::optional<ExprResult> result;
   ExprError error;
 };
-ExprCompile compileExpr(std::string_view text, const std::vector<LetDecl>* lets = nullptr);
+// `params` are names that stand for arguments while the body of a let is checked.
+ExprCompile compileExpr(std::string_view text, const std::vector<LetDecl>* lets = nullptr,
+                        const std::vector<std::string>* params = nullptr);
 bool verifyExpr(const ExprCode& code);
 int32_t evalExpr(const ExprCode& code, ExprEnv& env);  // code must have passed verifyExpr
 

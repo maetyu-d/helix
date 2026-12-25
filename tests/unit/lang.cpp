@@ -226,6 +226,59 @@ TEST(source, lets_can_be_written_out) {
   REQUIRE(x.size() == y.size());
   for (size_t i = 0; i < x.size(); ++i) CHECK(x[i].op == y[i].op && x[i].arg == y[i].arg);
 }
+TEST(source, lets_with_arguments) {
+  const std::string head = "helix 0.1\nsize 4 1\nwalker A 0 0 E FREE\n";
+  const auto c = compile(head + "let base 3\nlet twice(val) val*2+base\nlet mix(lhs,rhs) twice(lhs)-rhs*rhs\nlet pos(val) val<0?0-val:val\n"
+                                "grid {\n  WAIT(twice(4)) WAIT(mix(r1+1,2)) {pos(1-5)} {twice(twice(1))}\n}\n");
+  REQUIRE(c.program != nullptr);
+  const auto tuple = [&](int x) { return c.program->pool[c.program->grid.at(x, 0).operand]; };
+  CHECK_EQ(c.program->lets[1].text, std::string("val*2+base"));
+  CHECK_EQ(c.program->lets[1].expanded, std::string("val*2+3"));
+  CHECK_EQ(c.program->lets[2].expanded, std::string("lhs*2+3-rhs*rhs"));
+  CHECK_EQ(tuple(0).text, std::string("WAIT(twice(4))"));
+  CHECK_EQ(tuple(0).meaning(), std::string("WAIT(4*2+3)"));
+  CHECK_EQ(tuple(1).text, std::string("WAIT(mix(r1+1,2))"));
+  CHECK_EQ(tuple(1).meaning(), std::string("WAIT((r1+1)*2+3-2*2)"));
+  CHECK_EQ(tuple(2).meaning(), std::string("{1-5<0?0-(1-5):1-5}"));
+  CHECK_EQ(tuple(3).meaning(), std::string("{(1*2+3)*2+3}"));
+  PlainEnv env;
+  CHECK_EQ(evalExpr(tuple(0).args[0].expr, env), 11);
+  CHECK_EQ(evalExpr(tuple(2).args[0].expr, env), 4);
+  CHECK_EQ(evalExpr(tuple(3).args[0].expr, env), 13);
+  // Written out, each compiles to the same code, and the source survives a round trip.
+  for (int x = 0; x < 4; ++x) {
+    const auto again = compileCell(*c.program, tuple(x).meaning());
+    REQUIRE(again.ok && again.tuple.has_value());
+    const auto a = again.tuple->args[0].expr.ops, b = tuple(x).args[0].expr.ops;
+    REQUIRE(a.size() == b.size());
+    for (size_t i = 0; i < a.size(); ++i) CHECK(a[i].op == b[i].op && a[i].arg == b[i].arg);
+  }
+  const std::string written = formatProgram(*c.program);
+  CHECK(written.find("let mix(lhs,rhs) twice(lhs)-rhs*rhs") != std::string::npos);
+  const auto back = compile(written);
+  REQUIRE(back.program != nullptr);
+  CHECK_EQ(formatProgram(*back.program), written);
+
+  const auto bad = [&](const std::string& lets, const std::string& cell = "WAIT(1)") {
+    const auto r = compile(head + lets + "grid {\n  " + cell + " . . .\n}\n");
+    REQUIRE(r.program == nullptr && !r.diagnostics.empty());
+    return r.diagnostics.front().code;
+  };
+  CHECK(bad("let fn(val) val+1\n", "WAIT(fn)") == Code::ARITY);
+  CHECK(bad("let fn(val) val+1\n", "WAIT(fn(1,2))") == Code::ARITY);
+  CHECK(bad("let fn(val,wal) val+wal\n", "WAIT(fn(1))") == Code::ARITY);
+  CHECK(bad("let one 1\n", "WAIT(one(2))") == Code::UNKNOWN_NAME);
+  CHECK(bad("let fn(val) val+wal\n") == Code::UNKNOWN_NAME);
+  CHECK(bad("let fn(val) fn(val)\n") == Code::UNKNOWN_NAME);
+  CHECK(bad("let fn(val,val) val\n") == Code::DUPLICATE);
+  CHECK(bad("let fn(t) t\n") == Code::DUPLICATE);
+  CHECK(bad("let one 1\nlet fn(one) one\n") == Code::DUPLICATE);
+  CHECK(bad("let g(g) 1\n") == Code::DUPLICATE);
+  CHECK(bad("let fn() 1\n") == Code::SYNTAX);
+  CHECK(bad("let fn(val 1\n") == Code::SYNTAX);
+  CHECK(bad("let fn(val,) 1\n") == Code::SYNTAX);
+  CHECK(bad("let fn(a1,a2,a3,a4,a5,a6,a7,a8,a9) 1\n") == Code::OUT_OF_RANGE);
+}
 TEST(expr, lists) {
   CHECK_EQ(eval("seq(0,7,8,9)"), 7);
   CHECK_EQ(eval("seq(5,7,8,9)"), 9);

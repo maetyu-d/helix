@@ -35,6 +35,7 @@
 #include "completer.hpp"
 #include "reference.hpp"
 #include <QDir>
+#include <QStandardPaths>
 #include <QDragEnterEvent>
 #include <QMimeData>
 #include "sourceedit.hpp"
@@ -469,6 +470,9 @@ void MainWindow::buildMenus() {
     });
   }
   examples->setEnabled(!examples->isEmpty());
+  recent_ = file->addMenu(tr("Open &recent"));
+  recent_->setObjectName("recent");
+  rebuildRecent();
   const auto saveAs = [this] {
     const QString p = QFileDialog::getSaveFileName(this, tr("Save as"), document_->path(), tr("HELIX (*.hlx)"));
     if (!p.isEmpty()) saveTo(p);
@@ -588,6 +592,7 @@ bool MainWindow::openFile(const QString& path) {
     return false;
   }
   loaded();
+  noteRecent(path);
   return true;
 }
 
@@ -596,7 +601,64 @@ bool MainWindow::saveTo(const QString& path) {
   const bool ok = document_->save(path, error);
   say(ok ? tr("Saved %1").arg(path) : tr("Cannot save %1: %2. The old file is unchanged.").arg(path, error));
   updateTitle();
+  if (ok) noteRecent(path);
   return ok;
+}
+
+// ---- Recent files ------------------------------------------------------------------------
+
+namespace {
+constexpr int kMaxRecent = 8;
+// One path a line, newest first. HELIX_CONFIG_DIR moves it, which the tests use.
+QString recentPath() {
+  const QString dir = qEnvironmentVariableIsSet("HELIX_CONFIG_DIR") ? qEnvironmentVariable("HELIX_CONFIG_DIR")
+                                                                      : QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation);
+  return dir.isEmpty() ? QString() : QDir(dir).filePath(QStringLiteral("recent.txt"));
+}
+}  // namespace
+
+QStringList MainWindow::recentFiles() const {
+  QFile f(recentPath());
+  if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) return {};
+  QStringList out;
+  for (const QString& line : QString::fromUtf8(f.read(1 << 16)).split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+    if (out.size() < kMaxRecent && !out.contains(line) && QFileInfo(line).isFile()) out << line;
+  return out;
+}
+
+void MainWindow::writeRecent(const QStringList& paths) {
+  const QString where = recentPath();
+  if (where.isEmpty() || !QDir().mkpath(QFileInfo(where).absolutePath())) return;
+  QSaveFile f(where);
+  if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) return;
+  f.write(paths.join(QLatin1Char('\n')).toUtf8());
+  f.commit();  // a list that cannot be saved is not worth a message
+  rebuildRecent();
+}
+
+void MainWindow::noteRecent(const QString& path) {
+  const QString full = QFileInfo(path).absoluteFilePath();
+  QStringList all = recentFiles();
+  all.removeAll(full);
+  all.prepend(full);
+  writeRecent(all.mid(0, kMaxRecent));
+}
+
+void MainWindow::rebuildRecent() {
+  recent_->clear();
+  for (const QString& path : recentFiles()) {
+    const QFileInfo info(path);
+    QAction* a = recent_->addAction(QStringLiteral("%1  -  %2").arg(info.fileName(), QDir::toNativeSeparators(info.absolutePath())));
+    a->setData(path);
+    connect(a, &QAction::triggered, this, [this, path] {
+      if (document_->isModified() && !confirmDiscard()) return;
+      openFile(path);
+    });
+  }
+  const bool any = !recent_->isEmpty();
+  recent_->addSeparator();
+  recent_->addAction(tr("Clear this list"), this, [this] { writeRecent({}); })->setEnabled(any);
+  recent_->setEnabled(any);
 }
 
 void MainWindow::exportTo(const QString& path) {

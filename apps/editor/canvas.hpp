@@ -40,6 +40,7 @@ class Canvas : public QAbstractScrollArea {
   QRect selection() const { return QRect(anchor_, cursor_).normalized(); }
   void select(const QRect& r);
   const Grid* shownGrid() const;
+  QString walkerName(uint32_t id) const;         // empty for a forked walker
   QString cellTip(int x, int y) const;           // rich text shown on hover, empty off the grid
   QString cellLabel(int x, int y) const;         // full instruction text of the shown grid
   const std::deque<PathStep>& path() const { return path_; }

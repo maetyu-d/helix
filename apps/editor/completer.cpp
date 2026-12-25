@@ -31,7 +31,7 @@ Completer::Completer(QObject* parent) : QCompleter(parent), model_(new QStandard
 
 void Completer::use(const Program& p) {
   QStringList own;
-  for (const auto& l : p.lets) own << QString::fromStdString(l.name);
+  for (const auto& l : p.lets) own << QString::fromStdString(l.name) + (l.params.empty() ? QString() : QStringLiteral("("));
   for (const auto& n : p.paramNames) own << QString::fromStdString(n);
   for (const auto& i : p.instruments) own << QString::fromStdString(i.alias);
   for (const auto& b : p.barriers) own << QString::fromStdString(b.name);

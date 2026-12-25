@@ -225,7 +225,7 @@ TEST(editor, hover_tips_and_line_numbers) {
   CHECK(tip.contains(QStringLiteral("Column 2, row 0")));
   CHECK(tip.contains(QStringLiteral("colour")));
   CHECK(tip.contains(QStringLiteral("control value")));
-  CHECK(c.cellTip(0, 0).contains(QStringLiteral("Walker 1 is here")));
+  CHECK(r.until([&] { return c.cellTip(0, 0).contains(QStringLiteral("Walker A (1) is here")); }));
   CHECK(!c.cellTip(7, 0).contains(QStringLiteral("Walker")));
   CHECK(c.cellTip(8, 0).isEmpty());
   CHECK(c.cellTip(0, -1).isEmpty());
@@ -648,6 +648,43 @@ TEST(editor, right_click_and_drop) {
   CHECK(r.get<QLabel>("errors")->isHidden());
 }
 
+TEST(editor, recent_files_and_walker_names) {
+  QFile::remove(QDir(qEnvironmentVariable("HELIX_CONFIG_DIR")).filePath("recent.txt"));
+  const QString scale = QStringLiteral(HELIX_SOURCE_DIR "/examples/live/scale.hlx"), dice = QStringLiteral(HELIX_SOURCE_DIR "/examples/live/dice.hlx");
+  {
+    Rig r;
+    auto* menu = r.w.findChild<QMenu*>("recent");
+    REQUIRE(menu != nullptr);
+    CHECK(!menu->isEnabled());
+    REQUIRE(r.w.openFile(scale));
+    REQUIRE(r.w.openFile(dice));
+    REQUIRE(r.w.openFile(scale));  // moves to the front, without a second entry
+    CHECK(!r.w.openFile(QStringLiteral("/no/such/piece.hlx")));
+    CHECK(menu->isEnabled());
+    QStringList paths;
+    for (QAction* a : menu->actions())
+      if (a->data().isValid()) paths << a->data().toString();
+    CHECK_EQ(paths.size(), qsizetype{2});
+    CHECK_EQ(QFileInfo(paths.value(0)).fileName(), QStringLiteral("scale.hlx"));
+    CHECK_EQ(QFileInfo(paths.value(1)).fileName(), QStringLiteral("dice.hlx"));
+    // Declared walkers are known by name. dice.hlx starts bass on 0,0 and lead on 0,1.
+    REQUIRE(r.w.openFile(dice));
+    CHECK(r.until([&] { return r.w.canvas().walkerName(1) == QStringLiteral("bass"); }));  // once the engine has it
+    CHECK_EQ(r.w.canvas().walkerName(2), QStringLiteral("lead"));
+    CHECK(r.w.canvas().walkerName(3).isEmpty());
+    CHECK(r.w.canvas().cellTip(0, 1).contains(QStringLiteral("Walker lead (2) is here")));
+  }
+  Rig again;  // the list outlives the window
+  auto* menu = again.w.findChild<QMenu*>("recent");
+  REQUIRE(menu != nullptr && menu->actions().size() >= 3);
+  CHECK_EQ(QFileInfo(menu->actions().first()->data().toString()).fileName(), QStringLiteral("dice.hlx"));
+  menu->actions().at(1)->trigger();
+  CHECK(again.w.windowTitle().startsWith(QStringLiteral("scale.hlx")));
+  menu = again.w.findChild<QMenu*>("recent");
+  menu->actions().last()->trigger();  // Clear this list
+  CHECK(!menu->isEnabled());
+}
+
 TEST(editor, every_action_is_in_a_menu) {
   Rig r;
   QStringList names;
@@ -708,6 +745,8 @@ TEST(editor, large_grid) {
 
 int main(int argc, char** argv) {
   QApplication app(argc, argv);
+  QTemporaryDir config;  // the recent-files list stays out of the real settings
+  qputenv("HELIX_CONFIG_DIR", config.path().toUtf8());
   const std::string filter = argc > 1 ? argv[1] : "";
   int failed = 0, ran = 0;
   for (const auto& c : check::cases()) {

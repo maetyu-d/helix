@@ -505,12 +505,34 @@ class Compiler {
     } else if (key == "let") {
       if (w.size() < 3) line.fail(Code::ARITY, "expected 'let NAME EXPRESSION'", 0, line.text.size());
       LetDecl d;
-      d.name = identifier(line, w[1], "a name");
+      // NAME, or NAME(A,B) with no spaces for a pattern that takes arguments.
+      const size_t open = w[1].text.find('(');
+      Word head = w[1];
+      head.text = w[1].text.substr(0, open);
+      d.name = identifier(line, head, "a name");
+      if (open != std::string_view::npos) {
+        if (w[1].text.back() != ')') line.fail(Code::SYNTAX, "expected 'let NAME(A,B) EXPRESSION' with no spaces in the brackets", w[1].at, w[1].text.size());
+        const std::string_view inside = w[1].text.substr(open + 1, w[1].text.size() - open - 2);
+        for (size_t from = 0;; ) {
+          const size_t comma = std::min(inside.find(',', from), inside.size());
+          Word part = w[1];
+          part.text = inside.substr(from, comma - from);
+          part.at = w[1].at + open + 1 + from;
+          std::string name = identifier(line, part, "a parameter name");
+          const bool taken = isExprWord(name) || name == d.name || std::find(d.params.begin(), d.params.end(), name) != d.params.end() ||
+                             std::any_of(p.lets.begin(), p.lets.end(), [&](const LetDecl& o) { return o.name == name; });
+          if (taken) line.fail(Code::DUPLICATE, "'" + name + "' already has a meaning", part.at, part.text.size());
+          if (d.params.size() >= kMaxLetParams) line.fail(Code::OUT_OF_RANGE, "at most 8 parameters", w[1].at, w[1].text.size());
+          d.params.push_back(std::move(name));
+          if (comma == inside.size()) break;
+          from = comma + 1;
+        }
+      }
       if (isExprWord(d.name)) line.fail(Code::DUPLICATE, "'" + d.name + "' already has a meaning in expressions", w[1].at, w[1].text.size());
       for (const auto& other : p.lets)
         if (other.name == d.name) line.fail(Code::DUPLICATE, "duplicate let '" + d.name + "'", w[1].at, w[1].text.size());
       if (p.lets.size() >= kMaxLets) line.fail(Code::OUT_OF_RANGE, "at most 256 let lines", 0, line.text.size());
-      ExprCompile c = compileExpr(line.text.substr(w[2].at), &p.lets);
+      ExprCompile c = compileExpr(line.text.substr(w[2].at), &p.lets, d.params.empty() ? nullptr : &d.params);
       if (!c.result) line.fail(c.error.code, c.error.message, w[2].at + c.error.offset, c.error.length);
       d.text = std::move(c.result->text);
       d.expanded = std::move(c.result->expanded);

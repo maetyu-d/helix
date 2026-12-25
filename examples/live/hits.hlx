@@ -1,0 +1,25 @@
+helix 0.1
+// Patterns with arguments. hit and loud are written once and used by every voice with its own
+// numbers. Change a let line while it plays. Runs until stopped.
+size 8 3
+root 110.0
+bpm 108
+seed 11
+let step t/(beat/4)
+let hit(count,of) euclid(count,of,step)
+let loud(top) ramp(n,8,top/3,top)
+instrument sine "helix_live_test.scsyndef" "helix_live_test" gated {
+  freq freq
+  gate gate
+  out out 0
+  param amplitude amp 0.0 0.1 32768
+  param position pan -1.0 1.0 32768
+}
+walker bass 0 0 E FREE sine
+walker middle 0 1 E FREE sine
+walker top 0 2 E FREE sine
+grid {
+  ROOT OCT(1) FIFTH(seq(step/16,0,1,0,-1)) SET(amplitude,loud(50000)) IF(hit(3,8)) PLAY(beat/4) IF(!hit(3,8)) REST(beat/4)
+  ROOT OCT(2) FIFTH(fifths(seq(n,0,2,4,2),5)) SET(amplitude,loud(28000)) IF(hit(5,8)) PLAY(beat/4) IF(!hit(5,8)) REST(beat/4)
+  ROOT OCT(3) FIFTH(fifths(bounce(n,5),5)) SET(amplitude,loud(15000)) IF(hit(7,16)) PLAY(beat/4) IF(!hit(7,16)) REST(beat/4)
+}

@@ -29,7 +29,7 @@ grid {
 | `collision NAME` | `PASS BOUNCE SWAP CROSS FUSE SPLIT MUTATE` | `PASS` |
 | `barrier NAME N` | `SYNC` group of 1-128 walkers | |
 | `walker NAME X Y DIR MODE [INSTRUMENT]` | IDs start at 1 in declaration order | |
-| `let NAME EXPR` | Name for an expression, see [below](#names-for-expressions) | |
+| `let NAME EXPR` or `let NAME(A,B) EXPR` | Name for an expression, with or without arguments, see [below](#names-for-expressions) | |
 | `instrument ...` | See [supercollider.md](supercollider.md) | |
 
 Directions are `E SE S SW W NW N NE`, numbered 0-7 clockwise. x grows east and y grows south.
@@ -116,6 +116,17 @@ let length n%4==0?beat:beat/2
 ```
 
 A `let` line gives an expression a name for use in cells, breakpoint conditions and later `let` lines, as in `FIFTH(tune)`. It is worked out afresh at each use, by the walker that uses it, so it is a shorthand and not a stored value. A name cannot reuse a built-in name, and at most 256 are allowed. Each use counts its full length towards the 256 operations of the expression around it.
+
+A name can take up to 8 arguments, written with no spaces in the brackets:
+
+```text
+let step t/(beat/4)
+let hit(count,of) euclid(count,of,step)
+...
+IF(hit(3,8)) PLAY(beat/4)
+```
+
+Each use writes its arguments into the expression, so `hit(3,8)` means `euclid(3,8,t/(beat/4))`. An argument that appears twice is worked out twice, which matters for `rand`, `pick` and `chance`. An argument name cannot reuse a built-in name or an earlier `let` name, and a `let` line cannot use itself.
 
 In the editor, a changed `let` line reaches a playing piece without a reset: every cell that uses the name is edited at the next free tick.
 

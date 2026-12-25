@@ -9,12 +9,12 @@ Revision 0.1.0, 25 December 2026. Apple M1, 8 cores, 16 GB, macOS 26.4, Apple cl
 | Release, clean copy, warnings as errors | 12 of 12 CTest suites passed |
 | Address and undefined-behaviour sanitisers, headless | 12 of 12 passed |
 | Release with editor | 13 of 13 passed |
-| Editor cases, address and undefined-behaviour sanitisers | 34 of 34 passed, each in its own process |
-| Editor cases, thread sanitiser | 34 of 34 passed, no races reported. The Qt kit itself is not instrumented |
+| Editor cases, address and undefined-behaviour sanitisers | 35 of 35 passed, each in its own process |
+| Editor cases, thread sanitiser | 35 of 35 passed, no races reported. The Qt kit itself is not instrumented |
 | `cmake --install` with editor | Installed app started with its own Qt, signature valid |
 | `cpack`, headless | Archive holds the CLI, docs and examples |
 
-The headless suites contain 149 cases. Every conformance case A01-D01 and T01-T04 has a test. All 101 opcodes execute.
+The headless suites contain 150 cases. Every conformance case A01-D01 and T01-T04 has a test. All 101 opcodes execute.
 
 Source, OSC, SynthDef and snapshot decoding get bounded random-input tests with fixed seeds. No coverage-guided fuzzer has been run. The reference traces were recorded by HELIX itself, so they detect changes but do not independently prove correctness.
 
@@ -119,6 +119,8 @@ The test found two display faults, both fixed: the strip kept an old synth count
 `examples/live/arc.hlx` was played twice the same way, with `--until 46080`: 216 notes each time, none late, nothing left behind. The user heard it.
 
 `examples/live/scale.hlx` was played once the same way, with `--until 48000`: 125 notes, none late, nothing left behind. The user heard it.
+
+`examples/live/hits.hlx` has only had a dry run. It has not been played aloud.
 
 Under the address sanitiser with four cases running at once, `breakpoints` failed once (it stopped one instruction early) and `timestep_run_and_pause` failed once on an earlier day. Neither failed again: `breakpoints` then passed 22 runs in a row, 14 of them with other cases running beside it. The cause is not known.
 

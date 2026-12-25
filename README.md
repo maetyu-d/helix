@@ -50,7 +50,7 @@ build/release/helix run examples/stack.hlx --dry-run --until 960
 
 `--until` is exclusive. Exit codes: 0 success, 2 usage, 3 compile, 4 runtime, 5 transport, 6 file.
 
-To hear something you need a running scsynth and a compiled SynthDef. `examples/live` has a small one, and `wander.hlx`, `round.hlx`, `euclid.hlx`, `dice.hlx`, `arc.hlx` and `scale.hlx` there are pieces to play with it. The editor lists them under File, Open example. See [docs/supercollider.md](docs/supercollider.md).
+To hear something you need a running scsynth and a compiled SynthDef. `examples/live` has a small one, and `wander.hlx`, `round.hlx`, `euclid.hlx`, `dice.hlx`, `arc.hlx`, `scale.hlx` and `hits.hlx` there are pieces to play with it. The editor lists them under File, Open example. See [docs/supercollider.md](docs/supercollider.md).
 
 ## Editor keys
 

@@ -1,5 +1,6 @@
 #include "helix/expr.hpp"
 
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <utility>
@@ -64,7 +65,8 @@ bool isDigit(char c) { return c >= '0' && c <= '9'; }
 
 class Parser {
  public:
-  Parser(std::string_view text, const std::vector<LetDecl>* lets) : text_(text), lets_(lets) { next(); }
+  Parser(std::string_view text, const std::vector<LetDecl>* lets, const std::vector<std::string>* params = nullptr)
+      : text_(text), lets_(lets), params_(params) { next(); }
 
   ExprCompile run() {
     ExprCompile out;
@@ -88,7 +90,7 @@ class Parser {
   // The let bodies go in brackets, and a second pass drops the brackets that are not needed.
   std::string expand() {
     expanded_ += text_.substr(copied_);
-    ExprCompile full = Parser(expanded_, nullptr).run();
+    ExprCompile full = Parser(expanded_, nullptr, params_).run();
     if (!full.result) failAt(Code::EXPR_LIMIT, "expression nesting exceeds 64 once its names are written out", 0, text_.size());
     return full.result->text;
   }
@@ -214,9 +216,14 @@ class Parser {
           emit(f.ops, ExprOpCode::Name, static_cast<int32_t>(entry.name));
           return f;
         }
+      if (params_ != nullptr && std::find(params_->begin(), params_->end(), t.text) != params_->end()) {
+        emit(f.ops, ExprOpCode::Push, 0);  // stands in while the body is checked
+        return f;
+      }
       if (lets_ != nullptr)
         for (const auto& let : *lets_)
           if (let.name == t.text) {
+            if (!let.params.empty()) failAt(Code::ARITY, takes(let), t.at, t.text.size());
             usesRegionVisits_ = usesRegionVisits_ || let.code.usesRegionVisits;
             append(f.ops, let.code.ops);
             expanded_ += text_.substr(copied_, t.at - copied_);
@@ -236,8 +243,63 @@ class Parser {
     fail(Code::SYNTAX, t.kind == Tok::End ? "expression ends early" : "expected a value in expression");
   }
 
+  static std::string takes(const LetDecl& let) {
+    return let.name + " takes " + std::to_string(let.params.size()) + (let.params.size() == 1 ? " argument" : " arguments");
+  }
+
+  // A let with parameters: the arguments are written into its body, which is then compiled.
+  Fragment pattern(const Token& t, const LetDecl& let) {
+    expanded_ += text_.substr(copied_, t.at - copied_);
+    copied_ = t.at;
+    const size_t whole = expanded_.size();
+    Fragment f;
+    f.text = let.name + "(";
+    std::vector<std::string> arguments;
+    for (size_t i = 0; i < let.params.size(); ++i) {
+      if (i != 0 && !is(",")) fail(Code::ARITY, takes(let));
+      next();
+      copied_ = tok_.at;
+      const size_t mark = expanded_.size();
+      const Fragment argument = expression(kTernary);
+      check();
+      expanded_ += text_.substr(copied_, tok_.at - copied_);
+      copied_ = tok_.at;
+      arguments.push_back(expanded_.substr(mark));
+      f.text += (i != 0 ? "," : "") + argument.text;
+    }
+    if (!is(")")) fail(Code::ARITY, takes(let));
+    const size_t end = tok_.at + 1;
+    next();
+    f.text += ")";
+    std::string body;
+    for (size_t i = 0; i < let.expanded.size();) {
+      size_t e = i;
+      if (isIdentStart(let.expanded[i]) || isDigit(let.expanded[i])) {
+        while (e < let.expanded.size() && (isIdentStart(let.expanded[e]) || isDigit(let.expanded[e]))) ++e;
+        const std::string_view word = std::string_view(let.expanded).substr(i, e - i);
+        const auto at = std::find(let.params.begin(), let.params.end(), word);
+        if (at != let.params.end()) body += "(" + arguments[static_cast<size_t>(at - let.params.begin())] + ")";
+        else body += word;
+      } else {
+        body += let.expanded[e++];
+      }
+      i = e;
+    }
+    ExprCompile made = Parser(body, nullptr, params_).run();
+    if (!made.result) failAt(made.error.code == Code::EXPR_LIMIT ? Code::EXPR_LIMIT : made.error.code, let.name + ": " + made.error.message, t.at, end - t.at);
+    usesRegionVisits_ = usesRegionVisits_ || made.result->code.usesRegionVisits;
+    f.ops = std::move(made.result->code.ops);
+    expanded_.resize(whole);
+    expanded_ += "(" + body + ")";
+    copied_ = end;
+    return f;
+  }
+
   Fragment call(const Token& t) {
     Depth guard(*this);
+    if (lets_ != nullptr)
+      for (const auto& let : *lets_)
+        if (let.name == t.text && !let.params.empty()) return pattern(t, let);
     for (const auto& entry : kCalls)
       if (entry.text == t.text) {
         next();
@@ -396,6 +458,7 @@ class Parser {
 
   std::string_view text_;
   const std::vector<LetDecl>* lets_;
+  const std::vector<std::string>* params_;
   size_t pos_ = 0;
   std::string expanded_;  // source so far with lets written out, up to copied_
   size_t copied_ = 0;
@@ -407,7 +470,9 @@ class Parser {
 
 }  // namespace
 
-ExprCompile compileExpr(std::string_view text, const std::vector<LetDecl>* lets) { return Parser(text, lets).run(); }
+ExprCompile compileExpr(std::string_view text, const std::vector<LetDecl>* lets, const std::vector<std::string>* params) {
+  return Parser(text, lets, params).run();
+}
 
 bool isExprWord(std::string_view word) {
   const auto listed = [word](const auto& table) {
