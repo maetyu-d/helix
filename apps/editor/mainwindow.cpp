@@ -100,6 +100,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   connect(engine_, &Engine::updated, this, &MainWindow::refresh);
   connect(engine_, &Engine::message, this, &MainWindow::say);
   connect(canvas_, &Canvas::cursorChanged, this, &MainWindow::refreshInspector);
+  connect(canvas_, &Canvas::brushRequested, this, [this] {
+    if (brush_ < 0) say(tr("Choose a colour in the palette first. Alt-drag then paints with it."));
+    else paint(static_cast<uint8_t>(brush_));
+  });
   connect(canvas_, &Canvas::editRequested, this, [this] {
     panels_->setCurrentWidget(inspector_);
     instruction_->setFocus();
@@ -290,6 +294,7 @@ void MainWindow::buildInspector() {
 
   palette_ = new QTableWidget(13, 3);
   palette_->setAccessibleName(tr("Palette, press Return to paint the selection"));
+  palette_->setWhatsThis(tr("Click a colour to paint the selection. Hold Alt and drag over the grid to paint with the last colour."));
   palette_->horizontalHeader()->hide();
   palette_->verticalHeader()->hide();
   palette_->setShowGrid(false);
@@ -922,6 +927,7 @@ bool MainWindow::applyInspector() {
 }
 
 void MainWindow::paint(uint8_t colour) {
+  brush_ = colour;
   if (!document_->isCurrent()) {
     say(tr("Fix the source errors before editing the grid."));
     return;

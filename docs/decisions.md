@@ -12,7 +12,7 @@ Choices made where the specification was silent or allowed several readings.
 - FLOOD takes hue modulo 12 and lightness modulo 3.
 - DILATE copies whole cells.
 - Copying from outside a wall gives a grey dot and a `BOUNDS` warning.
-- `beat`, `rand`, `min`, `max`, `abs`, `seq`, `pick`, `euclid`, `chance`, `every`, `clamp`, `ramp`, `bounce`, `fifths`, `octaves`, the `let` line, with or without arguments, and opcode 100, `IF`, are additions to the specified expressions. They are purely additive: existing sources, opcode IDs, snapshots and traces are unchanged, and the header stays `helix 0.1`. An older build rejects a source that uses them with `UNKNOWN_NAME`.
+- `beat`, `rand`, `min`, `max`, `abs`, `seq`, `pick`, `euclid`, `chance`, `every`, `clamp`, `ramp`, `bounce`, `fifths`, `octaves`, `wrap`, `fold`, the `let` line, with or without arguments, and opcode 100, `IF`, are additions to the specified expressions. They are purely additive: existing sources, opcode IDs, snapshots and traces are unchanged, and the header stays `helix 0.1`. An older build rejects a source that uses them with `UNKNOWN_NAME`.
 - `let` refers only to earlier `let` lines, so it cannot loop. The editor sends a changed `let` to a running session as edits of the cells that use it, with the names written out. A grid exported after that shows them written out too.
 - `rand` takes the generator word modulo N, like `SHUFFLE`. `abs` of the most negative number wraps to itself.
 
@@ -53,6 +53,7 @@ Choices made where the specification was silent or allowed several readings.
 - Direction instructions are drawn as arrows. Their spelling in the source and the Cell panel does not change.
 - A grid smaller than the view is centred, with a soft shadow and its row and column numbers round it. The numbers of the selection are bold and blue.
 - The transport buttons carry drawn icons beside their labels. The status strip starts with a mark whose shape follows the transport: a triangle while playing, a diamond at a breakpoint, deadlock or limit, a hollow square otherwise.
+- Alt-drag on the grid paints with the colour last chosen in the palette, one undo step per cell. Without a colour chosen it says so and paints nothing.
 - The palette is drawn as rounded swatches. The chosen one has a dark outline and bold label.
 - A cell that holds a walker badge shows one line fewer of arguments, so the badge never covers the instruction name.
 - Hovering over a cell shows its full instruction, what it does, its position, colour and value, and any walker on it.

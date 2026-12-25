@@ -92,6 +92,7 @@ class MainWindow : public QMainWindow {
   void rebuildRecent();
   QMenu* recent_ = nullptr;
   QLabel* stateMark_ = nullptr;
+  int brush_ = -1;  // colour last painted, for Alt-drag
   int shownLook_ = -1, shownLink_ = -1;  // what the icons show now
   QList<QAction*> gridActions_;  // nullptr marks a separator
   QLabel *position_ = nullptr, *fullText_ = nullptr, *meaning_ = nullptr, *sourceErrors_ = nullptr;

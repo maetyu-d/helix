@@ -569,6 +569,37 @@ TEST(editor, server_strip_follows_the_server_while_stopped) {
   CHECK(r.until([&] { return r.label("server").contains("no server"); }, 10000));
 }
 
+TEST(editor, brush_paints_cells) {
+  Rig r;
+  REQUIRE(r.w.openFile(QStringLiteral(HELIX_SOURCE_DIR "/tests/golden/ensemble.hlx")));
+  Canvas& c = r.w.canvas();
+  const auto mouse = [&](QEvent::Type type, QPoint cell, Qt::KeyboardModifiers keys) {
+    const QPointF at = c.cellCentre(cell.x(), cell.y());
+    QMouseEvent e(type, at, c.viewport()->mapToGlobal(at), Qt::LeftButton, Qt::LeftButton, keys);
+    QApplication::sendEvent(c.viewport(), &e);
+  };
+  const auto colour = [&](int x, int y) { return int(r.w.document().program()->grid.at(x, y).colour); };
+  const int before = colour(5, 4);
+  mouse(QEvent::MouseButtonPress, {5, 4}, Qt::AltModifier);  // no colour chosen yet
+  CHECK_EQ(colour(5, 4), before);
+  CHECK(r.label("notice").contains("Choose a colour"));
+  auto* palette = r.w.findChild<QTableWidget*>("palette");
+  REQUIRE(palette != nullptr);
+  c.setCursorCell({0, 4});
+  Q_EMIT palette->itemClicked(palette->item(7, 1));
+  CHECK_EQ(colour(0, 4), 22);
+  mouse(QEvent::MouseButtonPress, {2, 4}, Qt::AltModifier);
+  mouse(QEvent::MouseMove, {3, 4}, Qt::AltModifier);
+  mouse(QEvent::MouseMove, {3, 4}, Qt::AltModifier);
+  mouse(QEvent::MouseMove, {4, 4}, Qt::AltModifier);
+  CHECK_EQ(colour(1, 4), before);
+  for (int x = 2; x <= 4; ++x) CHECK_EQ(colour(x, 4), 22);
+  CHECK(c.selection() == QRect(4, 4, 1, 1));
+  mouse(QEvent::MouseMove, {6, 4}, Qt::NoModifier);  // a plain drag still selects
+  CHECK_EQ(c.selection().width(), 3);
+  CHECK_EQ(colour(6, 4), before);
+}
+
 TEST(editor, examples_menu) {
   Rig r;
   auto* menu = r.w.findChild<QMenu*>("examples");

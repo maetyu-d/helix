@@ -41,6 +41,7 @@ class Canvas : public QAbstractScrollArea {
   void select(const QRect& r);
   const Grid* shownGrid() const;
   QString walkerName(uint32_t id) const;         // empty for a forked walker
+  QPoint cellCentre(int x, int y) const;         // viewport pixel
   QString cellTip(int x, int y) const;           // rich text shown on hover, empty off the grid
   QString cellLabel(int x, int y) const;         // full instruction text of the shown grid
   const std::deque<PathStep>& path() const { return path_; }
@@ -50,6 +51,7 @@ class Canvas : public QAbstractScrollArea {
   void viewChanged();
   void editRequested();
   void menuRequested(const QPoint& globalPosition);
+  void brushRequested();  // Alt-press or Alt-drag reached the cursor cell
 
  protected:
   void paintEvent(QPaintEvent* e) override;

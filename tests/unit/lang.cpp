@@ -162,6 +162,25 @@ TEST(expr, chance_every_clamp) {
   CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Clamp, 0}}, false}));
   CHECK(verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Clamp, 0}}, false}));
 }
+TEST(expr, wrap_fold) {
+  const auto run = [](const char* name, int count) {
+    std::string out;
+    for (int i = -2; i < count; ++i) out += std::to_string(eval(std::string(name) + "(" + std::to_string(i) + ",1,4)")) + " ";
+    return out;
+  };
+  CHECK_EQ(run("wrap", 7), std::string("2 3 4 1 2 3 4 1 2 "));
+  CHECK_EQ(run("fold", 9), std::string("4 3 2 1 2 3 4 3 2 1 2 "));
+  CHECK_EQ(eval("wrap(7,5,5)+wrap(7,5,4)"), 10);
+  CHECK_EQ(eval("fold(7,5,5)+fold(7,5,4)"), 10);
+  CHECK_EQ(eval("wrap(-0x7fffffff-1,0x7ffffffe,0x7fffffff)"), 0x7ffffffe);
+  CHECK_EQ(eval("fold(0x7fffffff,-0x7fffffff-1,0x7fffffff)"), 0x7fffffff);
+  CHECK_EQ(eval("fold(-0x7fffffff-1,-0x7fffffff,0x7fffffff)"), -0x7fffffff + 1);
+  CHECK(exprError("wrap(1,2)") == Code::ARITY);
+  CHECK(exprError("fold(1,2,3,4)") == Code::ARITY);
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Fold, 0}}, false}));
+  CHECK(verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Wrap, 0}}, false}));
+}
+
 TEST(expr, ramp_bounce) {
   const auto run = [](const std::string& call, int count) {
     std::string out;

@@ -278,6 +278,8 @@ QPoint Canvas::origin() const {
   return {w <= vw ? (vw - w) / 2 : -horizontalScrollBar()->value(), h <= vh ? (vh - h) / 2 : -verticalScrollBar()->value()};
 }
 
+QPoint Canvas::cellCentre(int x, int y) const { return origin() + QPoint(x * cell_ + cell_ / 2, y * cell_ + cell_ / 2); }
+
 QPoint Canvas::cellAt(QPoint p) const {
   const QPoint o = origin();
   return {std::max(0, p.x() - o.x()) / cell_, std::max(0, p.y() - o.y()) / cell_};
@@ -306,10 +308,18 @@ void Canvas::keyPressEvent(QKeyEvent* e) {
 }
 
 void Canvas::mousePressEvent(QMouseEvent* e) {
-  if (e->button() == Qt::LeftButton) setCursorCell(cellAt(e->position().toPoint()), e->modifiers() & Qt::ShiftModifier);
+  if (e->button() != Qt::LeftButton) return;
+  const bool brush = e->modifiers() & Qt::AltModifier;
+  setCursorCell(cellAt(e->position().toPoint()), !brush && (e->modifiers() & Qt::ShiftModifier));
+  if (brush) Q_EMIT brushRequested();
 }
 void Canvas::mouseMoveEvent(QMouseEvent* e) {
-  if (e->buttons() & Qt::LeftButton) setCursorCell(cellAt(e->position().toPoint()), true);
+  if (!(e->buttons() & Qt::LeftButton)) return;
+  if (!(e->modifiers() & Qt::AltModifier)) return setCursorCell(cellAt(e->position().toPoint()), true);
+  const QPoint cell = cellAt(e->position().toPoint());
+  if (cell == cursor_ && selection().size() == QSize(1, 1)) return;  // already painted
+  setCursorCell(cell);
+  Q_EMIT brushRequested();
 }
 void Canvas::mouseDoubleClickEvent(QMouseEvent* e) {
   if (e->button() == Qt::LeftButton) Q_EMIT editRequested();

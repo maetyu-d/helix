@@ -30,7 +30,8 @@ constexpr FunctionEntry kFunctions[] = {{"min", ExprOpCode::Min, 2}, {"max", Exp
                                         {"euclid", ExprOpCode::Euclid, 3}, {"chance", ExprOpCode::Chance, 1},
                                         {"every", ExprOpCode::Every, 2}, {"clamp", ExprOpCode::Clamp, 3},
                                         {"ramp", ExprOpCode::Ramp, 4}, {"bounce", ExprOpCode::Bounce, 2},
-                                        {"fifths", ExprOpCode::ScaleFifths, 2}, {"octaves", ExprOpCode::ScaleOctaves, 2}};  // 0 takes a list
+                                        {"fifths", ExprOpCode::ScaleFifths, 2}, {"octaves", ExprOpCode::ScaleOctaves, 2},
+                                        {"wrap", ExprOpCode::Wrap, 3}, {"fold", ExprOpCode::Fold, 3}};  // 0 takes a list
 
 // r0 to r15, or -1.
 int registerIndex(std::string_view word) {
@@ -520,7 +521,7 @@ bool verifyExpr(const ExprCode& code) {
         if (op.arg < 1 || op.arg > static_cast<int32_t>(kMaxExprOps)) return false;
         need = op.arg + (op.op == ExprOpCode::Sequence ? 1 : 0);
         delta = 1 - need; break;
-      case ExprOpCode::Euclid: case ExprOpCode::Clamp: need = 3; delta = -2; break;
+      case ExprOpCode::Euclid: case ExprOpCode::Clamp: case ExprOpCode::Wrap: case ExprOpCode::Fold: need = 3; delta = -2; break;
       case ExprOpCode::JumpIfZero: need = 1; delta = -1; break;
       case ExprOpCode::Jump: break;
       default:
@@ -551,6 +552,22 @@ int32_t ramp(int32_t index, int32_t steps, int32_t from, int32_t to) {
   int64_t i = index % steps;
   if (i < 0) i += steps;
   return static_cast<int32_t>(static_cast<uint32_t>(static_cast<uint64_t>(from + (static_cast<int64_t>(to) - from) * i / (steps - 1))));
+}
+// value carried round from high back to low, both ends included.
+int32_t wrapInto(int32_t value, int32_t low, int32_t high) {
+  const int64_t count = static_cast<int64_t>(high) - low + 1;
+  if (count < 1) return low;
+  int64_t i = (static_cast<int64_t>(value) - low) % count;
+  if (i < 0) i += count;
+  return static_cast<int32_t>(low + i);
+}
+// value reflected at low and high, like a ball between two walls.
+int32_t foldInto(int32_t value, int32_t low, int32_t high) {
+  const int64_t span = static_cast<int64_t>(high) - low;
+  if (span < 1) return low;
+  int64_t i = (static_cast<int64_t>(value) - low) % (2 * span);
+  if (i < 0) i += 2 * span;
+  return static_cast<int32_t>(low + (i <= span ? i : 2 * span - i));
 }
 // 0 up to steps-1 and back down without repeating the ends.
 int32_t bounce(int32_t index, int32_t steps) {
@@ -605,6 +622,14 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
       case ExprOpCode::Ramp:
         top -= 3;
         stack[top - 1] = ramp(stack[top - 1], stack[top], stack[top + 1], stack[top + 2]);
+        continue;
+      case ExprOpCode::Wrap:
+        top -= 2;
+        stack[top - 1] = wrapInto(stack[top - 1], stack[top], stack[top + 1]);
+        continue;
+      case ExprOpCode::Fold:
+        top -= 2;
+        stack[top - 1] = foldInto(stack[top - 1], stack[top], stack[top + 1]);
         continue;
       case ExprOpCode::Clamp:
         top -= 2;

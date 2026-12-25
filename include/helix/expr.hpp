@@ -25,7 +25,9 @@ enum class ExprOpCode : uint8_t {
   Ramp,      // index, steps, from, to
   Bounce,    // index, steps
   ScaleFifths,  // degree, mode
-  ScaleOctaves  // degree, mode
+  ScaleOctaves,  // degree, mode
+  Wrap,      // value, low, high
+  Fold       // value, low, high
 };
 
 enum class ExprName : uint8_t {

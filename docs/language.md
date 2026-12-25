@@ -76,6 +76,8 @@ Entering a chromatic cell from another chromatic colour causes a transition. Whi
 
 `examples/live/colours.hlx` is a piece whose notes come only from colour.
 
+In the editor, clicking a swatch paints the selection. Holding Alt (Option on a Mac) and dragging over the grid paints with the last colour used.
+
 Regions are four-connected areas of one colour, measured without wrapping. Region visits count entries by the walker that asks.
 
 ### Expressions
@@ -103,6 +105,8 @@ Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:
 | `ramp(I,N,FROM,TO)` | FROM on step 0, TO on step N-1, evenly spaced between, then again from FROM. FROM if N is below 2 |
 | `bounce(I,N)` | Counts 0 up to N-1 and back down to 0, without repeating either end. 0 if N is below 2 |
 | `fifths(STEP,MODE)` `octaves(STEP,MODE)` | The fifths and octaves that reach a step of a seven-note scale from its first note. Steps count from 0 and may be negative or above 6 |
+| `wrap(V,LOW,HIGH)` | V carried round from HIGH back to LOW, both included. LOW if HIGH is below it |
+| `fold(V,LOW,HIGH)` | V turned back at LOW and HIGH, so it runs up and down between them. LOW if HIGH is not above it |
 
 `seq(n,0,2,4)` steps on with every note. Every value in a list is worked out, even those not chosen.
 
