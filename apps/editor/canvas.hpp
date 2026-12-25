@@ -66,6 +66,7 @@ class Canvas : public QAbstractScrollArea {
   QPoint cellAt(QPoint pixel) const;
   void announce();
   const OperandTuple* tuple(const Cell& c) const;
+  QString spelling(const Cell& c, int x, int y) const;  // prefers the document's own names
 
   ProgramPtr program_;
   UiState state_;

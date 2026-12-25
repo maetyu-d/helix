@@ -119,6 +119,46 @@ TEST(expr, functions) {
   CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Max, 0}}, false}));
   CHECK(!verifyExpr({{{ExprOpCode::Random, 0}}, false}));
 }
+TEST(expr, euclid) {
+  const auto pattern = [](int hits, int steps) {
+    std::string out;
+    for (int i = 0; i < steps; ++i) out += eval("euclid(" + std::to_string(hits) + "," + std::to_string(steps) + "," + std::to_string(i) + ")") != 0 ? 'x' : '.';
+    return out;
+  };
+  CHECK_EQ(pattern(3, 8), std::string("x..x..x."));
+  CHECK_EQ(pattern(2, 5), std::string("x..x."));
+  CHECK_EQ(pattern(4, 16), std::string("x...x...x...x..."));
+  CHECK_EQ(pattern(0, 4), std::string("...."));
+  CHECK_EQ(pattern(9, 4), std::string("xxxx"));
+  for (int steps = 1; steps < 20; ++steps)
+    for (int hits = 0; hits <= steps; ++hits) {
+      const std::string p = pattern(hits, steps);
+      CHECK_EQ(std::count(p.begin(), p.end(), 'x'), static_cast<std::ptrdiff_t>(hits));
+    }
+  CHECK_EQ(eval("euclid(3,8,11)"), 1);
+  CHECK_EQ(eval("euclid(3,8,-2)"), 1);
+  CHECK_EQ(eval("euclid(3,0,1)+euclid(-1,8,0)+euclid(3,-8,0)"), 0);
+  CHECK_EQ(eval("euclid(0x7fffffff,0x7fffffff,0x7ffffffe)"), 1);
+  CHECK(exprError("euclid(1,2)") == Code::ARITY);
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Euclid, 0}}, false}));
+}
+TEST(source, lets_can_be_written_out) {
+  const auto c = compile("helix 0.1\nsize 3 1\nwalker A 0 0 E FREE\nlet one 1 + 2\nlet two one*r1\ngrid {\n  WAIT(two+(1)) {one} WAIT(4)\n}\n");
+  REQUIRE(c.program != nullptr);
+  CHECK_EQ(c.program->lets[1].text, std::string("one*r1"));
+  CHECK_EQ(c.program->lets[1].expanded, std::string("(1+2)*r1"));
+  const auto tuple = [&](int x) { return c.program->pool[c.program->grid.at(x, 0).operand]; };
+  CHECK_EQ(tuple(0).text, std::string("WAIT(two+1)"));
+  CHECK_EQ(tuple(0).meaning(), std::string("WAIT((1+2)*r1+1)"));
+  CHECK_EQ(tuple(1).meaning(), std::string("{1+2}"));
+  CHECK(tuple(2).expanded.empty());
+  // Written out, it compiles to the same code.
+  const auto again = compileCell(*c.program, tuple(0).meaning());
+  REQUIRE(again.ok && again.tuple.has_value());
+  const auto x = again.tuple->args[0].expr.ops, y = tuple(0).args[0].expr.ops;
+  REQUIRE(x.size() == y.size());
+  for (size_t i = 0; i < x.size(); ++i) CHECK(x[i].op == y[i].op && x[i].arg == y[i].arg);
+}
 TEST(expr, lists) {
   CHECK_EQ(eval("seq(0,7,8,9)"), 7);
   CHECK_EQ(eval("seq(5,7,8,9)"), 9);
@@ -292,7 +332,7 @@ TEST(source, opcode_table_is_frozen) {
   std::string previous;
   for (const auto& info : opcodeTable()) {
     CHECK_EQ(info.id, id);
-    if (id >= 20) {
+    if (id >= 20 && id < 100) {  // the first hundred were sorted, later ones are appended
       CHECK(previous < std::string(info.spelling));
       previous = std::string(info.spelling);
     }
@@ -301,7 +341,7 @@ TEST(source, opcode_table_is_frozen) {
   }
   CHECK_EQ(all, std::string(". > \xE2\x86\x98 v \xE2\x86\x99 < \xE2\x86\x96 ^ \xE2\x86\x97 @ 0 1 2 3 4 5 6 7 8 9 ! # $ % & * + - / : = ? ANCHOR BR BROADCAST COMMA COPY D "
                             "DILATE DISTANCE DRIFT ERODE EXPR FIFTH FLOOD FORK G HOLD INST INTERLEAVE INV INVERT J JOIN KILL L MERGE MIRRORX MIRRORY MOVE O OCT PLAY R RECV "
-                            "RELEASE REST RETURN ROLLX ROLLY ROOT ROTATE S SEND SET SHUFFLE SPAWN STORE SYNC TEMPER TILE TRACE TRANSPOSE U WAIT X XOR \\ _ c e g h i l m p w | ~ "));
+                            "RELEASE REST RETURN ROLLX ROLLY ROOT ROTATE S SEND SET SHUFFLE SPAWN STORE SYNC TEMPER TILE TRACE TRANSPOSE U WAIT X XOR \\ _ c e g h i l m p w | ~ IF "));
 }
 TEST(source, text_helpers) {
   CHECK_EQ(formatDecimal(440), std::string("440.0"));
@@ -351,7 +391,7 @@ TEST(source, documented_opcode_table) {
   std::ifstream f(HELIX_SOURCE_DIR "/docs/language.md");
   const std::string doc((std::istreambuf_iterator<char>(f)), {});
   REQUIRE(!doc.empty());
-  for (uint16_t id = 0; id < 100; ++id) {
+  for (uint16_t id = 0; id < opcodeTable().size(); ++id) {
     const auto* info = opcodeInfo(id);
     REQUIRE(info != nullptr);
     const size_t at = doc.find("| " + std::to_string(id) + " | `");

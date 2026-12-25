@@ -1,0 +1,26 @@
+helix 0.1
+// A drum-like pattern for three voices. IF does or skips the next cell, euclid spreads hits evenly.
+// While it plays, change a let line in the Source tab. No reset is needed. Runs until stopped.
+size 8 3
+root 110.0
+bpm 112
+seed 9
+let step t/(beat/4)
+let low euclid(3,8,step)
+let mid euclid(5,16,step+2)
+let high euclid(7,12,step)
+instrument sine "helix_live_test.scsyndef" "helix_live_test" gated {
+  freq freq
+  gate gate
+  out out 0
+  param amplitude amp 0.0 0.1 32768
+  param position pan -1.0 1.0 32768
+}
+walker bass 0 0 E FREE sine
+walker middle 0 1 E FREE sine
+walker top 0 2 E FREE sine
+grid {
+  ROOT OCT(1) FIFTH(seq(step/16,0,0,1,-1)) SET(amplitude,50000) IF(low) PLAY(beat/4) IF(!low) REST(beat/4)
+  ROOT OCT(2) FIFTH(seq(n,0,2,1)) SET(amplitude,26000) IF(mid) PLAY(beat/4) IF(!mid) REST(beat/4)
+  ROOT OCT(3) FIFTH(pick(0,1,2,-1)) SET(amplitude,14000) IF(high) PLAY(beat/4) IF(!high) REST(beat/4)
+}

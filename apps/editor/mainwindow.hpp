@@ -16,6 +16,8 @@ class QTableWidget;
 
 namespace helix::editor {
 
+class Completer;
+
 class MainWindow : public QMainWindow {
   Q_OBJECT
  public:
@@ -87,6 +89,7 @@ class MainWindow : public QMainWindow {
   QComboBox* kind_ = nullptr;
   QLineEdit *value_ = nullptr, *instruction_ = nullptr;
   QTableWidget *palette_ = nullptr, *walkers_ = nullptr, *breaks_ = nullptr;
+  Completer* names_ = nullptr;
   QLineEdit* search_ = nullptr;
   QTableWidget* guide_ = nullptr;
   QToolButton *play_ = nullptr, *connect_ = nullptr;

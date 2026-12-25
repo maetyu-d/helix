@@ -94,6 +94,7 @@ Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:
 | `rand(N)` | Random whole number from 0 to N-1. 0 if N is below 1 |
 | `seq(I,A,B,...)` | Value number I of the list, counting from 0 and starting again at the end |
 | `pick(A,B,...)` | One value of the list at random |
+| `euclid(K,N,I)` | 1 when step I of a rhythm has a hit, otherwise 0. K hits are spread evenly over N steps, the first on step 0 |
 
 `seq(n,0,2,4)` steps on with every note. Every value in a list is worked out, even those not chosen.
 
@@ -107,6 +108,20 @@ let length n%4==0?beat:beat/2
 ```
 
 A `let` line gives an expression a name for use in cells, breakpoint conditions and later `let` lines, as in `FIFTH(tune)`. It is worked out afresh at each use, by the walker that uses it, so it is a shorthand and not a stored value. A name cannot reuse a built-in name, and at most 256 are allowed. Each use counts its full length towards the 256 operations of the expression around it.
+
+In the editor, a changed `let` line reaches a playing piece without a reset: every cell that uses the name is edited at the next free tick.
+
+### Conditions
+
+`IF(expr)` runs the next cell when the value is not zero and skips it when it is, still moving over it. For one thing or the other, use two:
+
+```text
+let hit euclid(3,8,t/beat)
+...
+IF(hit) PLAY(beat) IF(!hit) REST(beat)
+```
+
+After a `PLAY` the second `IF` already sees the next beat, so it rests there or lets the row start again.
 
 ## Opcodes
 
@@ -214,6 +229,7 @@ Generated from `include/helix/opcodes.def`, which the parser and debugger also u
 | 97 | `w` | sx sy dx dy: swap complete cells |
 | 98 | `\|` | Pop, zero south, otherwise north |
 | 99 | `~` | Bitwise complement of pop |
+| 100 | `IF(expr)` | Skip the next cell when the value is zero |
 
 `STOP` is accepted for `@`, and the arrows `→ ↓ ← ↑` for `> v < ^`. Rectangle calls start with x, y, w, h.
 

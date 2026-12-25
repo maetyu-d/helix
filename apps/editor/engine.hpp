@@ -13,7 +13,7 @@ struct Breakpoint {
   bool enabled = true;
   std::optional<Coordinate> at;
   std::optional<uint32_t> walker;
-  std::string condition;  // empty means always
+  std::string condition;  // empty means always, lets are written out
 };
 
 struct PathStep { uint32_t walker = 0; Coordinate from, to; uint64_t sequence = 0; };

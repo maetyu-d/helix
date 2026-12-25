@@ -19,6 +19,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QAbstractItemView>
 #include <QCompleter>
 #include <QTimer>
 #include <QToolButton>
@@ -700,14 +701,78 @@ TEST(editor, dialogs_edit_the_piece) {
   CHECK_EQ(r.w.document().source(), same);
 }
 
-TEST(editor, let_change_needs_reset) {
-  Rig r(grid("size 3 1\nlet gap 5\nwalker A 0 0 E FREE\n", "  WAIT(gap) {gap} .\n"));
-  r.step();
+TEST(editor, let_change_reaches_the_running_piece) {
+  Rig r(grid("size 4 1\nlet gap 5\nwalker A 0 0 E FREE\n", "  WAIT(gap) {gap} WAIT(3) .\n"));
+  r.key(Qt::Key_Return, Qt::ShiftModifier);
+  REQUIRE(r.until([&] { return r.steps() == 1; }));
+  CHECK_EQ(r.machine().walkers[0].wake, uint64_t{5});
+  // An edit may take a timestamp of its own before the walker wakes.
+  const auto wake = [&](uint64_t tick) {
+    for (int i = 0; i < 5 && r.machine().walkers[0].wake != tick; ++i) {
+      r.key(Qt::Key_Return, Qt::ShiftModifier);
+      static_cast<void>(r.until([&] { return r.machine().walkers[0].wake == tick; }, 200));
+    }
+    CHECK_EQ(r.machine().walkers[0].wake, tick);
+  };
   auto* source = r.get<QPlainTextEdit>("source");
-  source->setPlainText(source->toPlainText().replace("gap 5", "gap 7"));
+  source->setPlainText(source->toPlainText().replace("let gap 5", "let step 6\nlet gap step+1"));
   REQUIRE(r.w.document().isCurrent());
-  CHECK(r.label("transport").contains("reset"));
-  r.key(Qt::Key_R);
-  r.step();
-  CHECK(r.until([&] { return r.machine().walkers[0].wake == 7; }));
+  CHECK(!r.label("transport").contains("reset"));
+  REQUIRE(r.until([&] { return r.machine().edits.size() == 2; }));  // only the cells that use it
+  wake(8);  // 5, then WAIT(3)
+  CHECK(r.machine().walkers[0].stack == std::vector<int32_t>{7});
+  // The grid keeps showing the name, not what was sent.
+  CHECK(r.until([&] { return r.machine().edits.empty(); }));
+  CHECK_EQ(r.w.canvas().cellLabel(0, 0), QStringLiteral("WAIT(gap)"));
+  // A cell typed now uses the new value too.
+  r.w.canvas().setCursorCell({3, 0});
+  r.key(Qt::Key_F2);
+  r.type("{gap*2}");
+  r.key(Qt::Key_Return);
+  REQUIRE(r.until([&] { return r.machine().edits.size() == 1; }));
+  wake(15);  // 8, then WAIT(gap) again
+  CHECK(r.machine().walkers[0].stack == (std::vector<int32_t>{7, 14}));
+}
+
+TEST(editor, names_complete_inside_brackets) {
+  Rig r(grid("size 2 1\nlet tune 1\nlet tulip 2\nwalker A 0 0 E FREE\n", "  . .\n"));
+  auto* field = r.get<QLineEdit>("instruction");
+  auto* c = field->completer();
+  r.key(Qt::Key_F2);
+  r.type("tu");  // names are not instructions
+  CHECK_EQ(c->completionCount(), 0);
+  field->clear();
+  r.type("FIFTH(2+tu");
+  CHECK_EQ(c->completionCount(), 2);
+  r.type("n");
+  REQUIRE(c->completionCount() == 1);
+  CHECK_EQ(c->currentCompletion(), QStringLiteral("FIFTH(2+tune"));
+  r.type("e)");
+  CHECK_EQ(c->completionCount(), 0);
+  r.key(Qt::Key_Return);
+  CHECK_EQ(r.cell(0, 0), QStringLiteral("FIFTH(2+tune)"));
+  r.key(Qt::Key_F2);
+  r.type("WAIT(eu");
+  CHECK_EQ(c->currentCompletion(), QStringLiteral("WAIT(euclid("));
+  auto* popup = c->popup();
+  if (popup->isVisible()) {
+    QTest::keyClick(popup, Qt::Key_Down);
+    QTest::keyClick(popup, Qt::Key_Return);
+    CHECK_EQ(field->text(), QStringLiteral("WAIT(euclid("));
+  }
+  field->setText("WAIT(3");
+  field->setFocus();
+  r.type("2");
+  CHECK_EQ(c->completionCount(), 0);
+}
+
+TEST(editor, breakpoints_use_names) {
+  Rig r(grid("size 4 1\nlet late s>=2\nwalker A 0 0 E FREE\n", "  1 2 3 WAIT(1)\n"));
+  auto* breaks = r.get<QTableWidget>("breakpoints");
+  r.key(Qt::Key_F9);
+  breaks->item(0, 1)->setText("");
+  breaks->item(0, 3)->setText("late");
+  r.key(Qt::Key_Space);
+  REQUIRE(r.until([&] { return r.label("transport") == QStringLiteral("Breakpoint"); }));
+  CHECK_EQ(r.steps(), uint64_t{2});
 }

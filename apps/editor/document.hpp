@@ -41,8 +41,9 @@ class Document : public QObject {
   bool setWalker(int index, const WalkerDecl& walker);  // index -1 adds one
   bool removeWalker(int index);
 
+  // The let lines are left out: a change to one reaches a running session through the cells that use it.
   static bool sameDeclarations(const Program& a, const Program& b);
-  static std::vector<CellText> changedCells(const Program& from, const Program& to);
+  static std::vector<CellText> changedCells(const Program& from, const Program& to);  // with lets written out
 
  Q_SIGNALS:
   void compiled(bool ok);

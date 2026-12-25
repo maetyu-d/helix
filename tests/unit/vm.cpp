@@ -325,3 +325,12 @@ TEST(vm, let_is_evaluated_at_each_use) {
   const auto chosen = static_cast<int32_t>(xorshift32(s) % 3) + 1;
   CHECK(m.walker(1)->stack == (std::vector<int32_t>{first, second, 9, 7, chosen}));
 }
+
+TEST(vm, if_skips_the_next_cell) {
+  Machine m = machine("walker A 0 0 E RELATIVE", "IF(0) 1 IF(-3) 2 IF(s==4) 3 IF(n) @ {x} @\n");
+  while (m.stepInstruction()) {}
+  // 1 is skipped, 2 runs, the fifth instruction sees s = 3 and skips, the last skips the stop.
+  CHECK(m.walker(1)->stack == (std::vector<int32_t>{2, 8}));
+  CHECK_EQ(m.walker(1)->x, 9);
+  CHECK_EQ(m.walker(1)->u, 9);  // skipped cells still count as steps
+}

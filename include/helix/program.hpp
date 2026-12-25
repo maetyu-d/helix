@@ -49,7 +49,9 @@ struct Operand {
 struct OperandTuple {
   uint16_t opcode = 0;
   std::vector<Operand> args;
-  std::string text;  // canonical instruction spelling
+  std::string text;      // canonical instruction spelling
+  std::string expanded;  // with every let written out, empty when it uses none
+  const std::string& meaning() const { return expanded.empty() ? text : expanded; }
   bool usesRegionVisits() const;
 };
 

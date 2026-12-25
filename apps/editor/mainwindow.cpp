@@ -32,6 +32,7 @@
 
 #include "helix/text.hpp"
 #include "helix/tuning.hpp"
+#include "completer.hpp"
 #include "reference.hpp"
 
 namespace helix::editor {
@@ -211,14 +212,9 @@ void MainWindow::buildInspector() {
   instruction_->setFont(fixedFont());
   form->addRow(tr("&Instruction"), instruction_);
   instruction_->setToolTip(tr("Return applies. %1 applies and moves to the next cell.").arg(QKeySequence(Qt::CTRL | Qt::Key_Return).toString(QKeySequence::NativeText)));
-  QStringList words;
-  for (const ReferenceEntry& e : reference())
-    if (e.instruction && e.usage.size() > 1 && e.insert.size() > 1) words << e.insert;
-  words.sort();
-  auto* completer = new QCompleter(words, this);
-  completer->setCaseSensitivity(Qt::CaseInsensitive);
-  completer->popup()->setFont(fixedFont());
-  instruction_->setCompleter(completer);
+  names_ = new Completer(this);
+  names_->popup()->setFont(fixedFont());
+  instruction_->setCompleter(names_);
   // The popup hands Return straight to the field, past the event filter.
   connect(instruction_, &QLineEdit::returnPressed, this, [this] { commitCell(false); });
   connect(instruction_, &QLineEdit::textChanged, this, [this](const QString& typed) {
@@ -610,6 +606,8 @@ void MainWindow::onCompiled(bool ok) {
       }
     }
     canvas_->setProgram(now);
+    names_->use(*now);
+    if (breaks_->rowCount() != 0) updateBreakpoints();  // conditions may use a let
   }
   refreshInspector();
   refreshStrip();
@@ -990,6 +988,8 @@ void MainWindow::updateBreakpoints() {
       if (!c.result) {
         say(tr("Breakpoint condition: %1").arg(QString::fromStdString(c.error.message)));
         ok = false;
+      } else {
+        b.condition = c.result->expanded;
       }
     }
     if (!ok || (!b.at && !b.walker && b.condition.empty())) continue;  // incomplete rows never match

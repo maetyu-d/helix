@@ -166,9 +166,9 @@ class CellScanner {
       if (close == std::string_view::npos) line_.fail(Code::SYNTAX, "unterminated braced expression", at, text.size() - at);
       OperandTuple tuple;
       tuple.opcode = static_cast<uint16_t>(Op::Expr);
-      std::string canonical;
-      tuple.args.push_back(expression(at + 1, close, canonical));
-      tuple.text = "{" + canonical + "}";
+      tuple.text = full_ = "{";
+      tuple.args.push_back(expression(at + 1, close, tuple.text));
+      finish(tuple, "}");
       out.cell.opcode = tuple.opcode;
       out.tuple = std::move(tuple);
       at = close + 1;
@@ -218,17 +218,23 @@ class CellScanner {
       line_.fail(Code::ARITY, std::string(info.spelling) + " takes " + std::to_string(signature.size()) + " argument(s)", wordAt, at - wordAt);
     OperandTuple tuple;
     tuple.opcode = info.id;
-    tuple.text = std::string(info.spelling) + "(";
+    tuple.text = full_ = std::string(info.spelling) + "(";
     for (size_t p = 0; p < parts.size(); ++p) {
-      if (p != 0) tuple.text += ",";
+      if (p != 0) { tuple.text += ","; full_ += ","; }
       tuple.args.push_back(argument(signature[p], parts[p].first, parts[p].second, tuple.text));
     }
-    tuple.text += ")";
+    finish(tuple, ")");
     if (static_cast<Op>(info.id) == Op::Branch) {
       out.cell = branchCell(out.cell, tuple.args[0].index, tuple.args[1].index);
       return;
     }
     out.tuple = std::move(tuple);
+  }
+
+  void finish(OperandTuple& tuple, const char* close) {
+    tuple.text += close;
+    full_ += close;
+    if (full_ != tuple.text) tuple.expanded = full_;
   }
 
   Operand argument(char kind, size_t from, size_t to, std::string& canonical) {
@@ -245,6 +251,7 @@ class CellScanner {
         a.index = parseDirection(word);
         if (a.index < 0) line_.fail(Code::UNKNOWN_NAME, "expected a direction, E SE S SW W NW N NE", from, to - from);
         canonical += word;
+        full_ += word;
         return a;
       case 'i': a.kind = Operand::Kind::Instrument; table = &names_.instruments; what = "instrument"; break;
       case 'p': a.kind = Operand::Kind::Param; table = &names_.params; what = "parameter"; break;
@@ -255,6 +262,7 @@ class CellScanner {
       line_.fail(Code::UNKNOWN_NAME, std::string("unknown ") + what + " '" + std::string(word) + "'", from, to - from);
     a.index = it->second;
     canonical += word;
+    full_ += word;
     return a;
   }
 
@@ -262,6 +270,7 @@ class CellScanner {
     ExprCompile c = compileExpr(line_.text.substr(from, to - from), names_.lets);
     if (!c.result) line_.fail(c.error.code, c.error.message, from + c.error.offset, c.error.length);
     canonical += c.result->text;
+    full_ += c.result->expanded;
     Operand a;
     a.expr = std::move(c.result->code);
     return a;
@@ -269,6 +278,7 @@ class CellScanner {
 
   const Line& line_;
   const NameTables& names_;
+  std::string full_;  // the instruction being read, with lets written out
 };
 
 void fillBranchPool(Program& p) {
@@ -503,6 +513,7 @@ class Compiler {
       ExprCompile c = compileExpr(line.text.substr(w[2].at), &p.lets);
       if (!c.result) line.fail(c.error.code, c.error.message, w[2].at + c.error.offset, c.error.length);
       d.text = std::move(c.result->text);
+      d.expanded = std::move(c.result->expanded);
       d.code = std::move(c.result->code);
       record(LineKind::Let, line, p.lets.size());
       p.lets.push_back(std::move(d));

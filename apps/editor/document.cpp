@@ -307,9 +307,9 @@ bool Document::sameDeclarations(const Program& a, const Program& b) {
     q.width = p.width; q.height = p.height; q.originX = p.originX; q.originY = p.originY;
     q.root = p.root; q.milliBpm = p.milliBpm; q.ppqn = p.ppqn; q.seed = p.seed;
     q.boundary = p.boundary; q.collision = p.collision;
-    q.walkers = p.walkers; q.instruments = p.instruments; q.barriers = p.barriers; q.lets = p.lets;
+    q.walkers = p.walkers; q.instruments = p.instruments; q.barriers = p.barriers;
     for (const LayoutLine& l : p.layout)
-      if (l.kind != LineKind::Comment && l.kind != LineKind::Row) q.layout.push_back({l.kind, l.index, l.sub, {}});
+      if (l.kind != LineKind::Comment && l.kind != LineKind::Row && l.kind != LineKind::Let) q.layout.push_back({l.kind, l.index, l.sub, {}});
     return formatProgram(q);
   };
   return text(a) == text(b);
@@ -321,8 +321,12 @@ std::vector<CellText> Document::changedCells(const Program& from, const Program&
     for (int32_t x = 0; x < to.width; ++x) {
       const Cell &a = from.grid.at(x, y), &b = to.grid.at(x, y);
       const OperandTuple *s = tupleOf(from, a), *t = tupleOf(to, b);
-      const bool same = a.opcode == b.opcode && a.colour == b.colour && a.value == b.value && (s == nullptr) == (t == nullptr) && (s == nullptr || s->text == t->text);
-      if (!same) out.push_back({x, y, spellCell(b, t)});
+      const bool same = a.opcode == b.opcode && a.colour == b.colour && a.value == b.value && (s == nullptr) == (t == nullptr) && (s == nullptr || s->meaning() == t->meaning());
+      if (same) continue;
+      // The session still knows the let lines it started with, so none are named here.
+      OperandTuple full;
+      if (t != nullptr) full.text = t->meaning();
+      out.push_back({x, y, spellCell(b, t != nullptr ? &full : nullptr)});
     }
   return out;
 }

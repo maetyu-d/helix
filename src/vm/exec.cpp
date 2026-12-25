@@ -234,7 +234,7 @@ void Execution::step() {
   ++w.executed;
   if (flow == Flow::Halt) return;
   if (flow == Flow::Stay) { land(); return; }
-  w.pendingSteps = static_cast<Op>(cell.opcode) == Op::Skip ? 2 : 1;
+  w.pendingSteps = flow == Flow::Skip ? 2 : 1;
   if (w.block == Block::None) move();
 }
 
@@ -278,7 +278,8 @@ Execution::Flow Execution::dispatch(const Cell& cell) {
     case Op::TurnLeft: w.dir = (w.dir + 6) & 7; break;
     case Op::TurnBack: w.dir = (w.dir + 4) & 7; break;
     case Op::RandomDirection: w.dir = static_cast<int32_t>(xorshift32(w.prng) & 7u); break;
-    case Op::Skip: break;
+    case Op::Skip: return Flow::Skip;
+    case Op::If: return a[0] == 0 ? Flow::Skip : Flow::Move;
     case Op::BranchHorizontal: branch(0, 4); break;
     case Op::BranchVertical: branch(2, 6); break;
     case Op::Branch: branch(a[0], a[1]); break;

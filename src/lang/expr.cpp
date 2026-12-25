@@ -25,7 +25,8 @@ constexpr CallEntry kCalls[] = {{"cell", ExprCall::Cell}, {"hue", ExprCall::Hue}
 struct FunctionEntry { std::string_view text; ExprOpCode op; int arity; };
 constexpr FunctionEntry kFunctions[] = {{"min", ExprOpCode::Min, 2}, {"max", ExprOpCode::Max, 2},
                                         {"abs", ExprOpCode::Abs, 1}, {"rand", ExprOpCode::Random, 1},
-                                        {"seq", ExprOpCode::Sequence, 0}, {"pick", ExprOpCode::Pick, 0}};  // 0 takes a list
+                                        {"seq", ExprOpCode::Sequence, 0}, {"pick", ExprOpCode::Pick, 0},
+                                        {"euclid", ExprOpCode::Euclid, 3}};  // 0 takes a list
 
 // r0 to r15, or -1.
 int registerIndex(std::string_view word) {
@@ -71,6 +72,7 @@ class Parser {
       r.code.ops = std::move(f.ops);
       r.code.usesRegionVisits = usesRegionVisits_;
       r.text = std::move(f.text);
+      r.expanded = expanded_.empty() ? r.text : expand();
       if (!verifyExpr(r.code)) fail(Code::EXPR_INVALID, "expression failed bytecode verification");
       out.result = std::move(r);
     } catch (const ExprError& e) {
@@ -80,6 +82,14 @@ class Parser {
   }
 
  private:
+  // The let bodies go in brackets, and a second pass drops the brackets that are not needed.
+  std::string expand() {
+    expanded_ += text_.substr(copied_);
+    ExprCompile full = Parser(expanded_, nullptr).run();
+    if (!full.result) failAt(Code::EXPR_LIMIT, "expression nesting exceeds 64 once its names are written out", 0, text_.size());
+    return full.result->text;
+  }
+
   [[noreturn]] void failAt(Code code, std::string message, size_t at, size_t length) {
     throw ExprError{code, std::move(message), at, length == 0 ? 1 : length};
   }
@@ -206,6 +216,9 @@ class Parser {
           if (let.name == t.text) {
             usesRegionVisits_ = usesRegionVisits_ || let.code.usesRegionVisits;
             append(f.ops, let.code.ops);
+            expanded_ += text_.substr(copied_, t.at - copied_);
+            expanded_ += "(" + let.expanded + ")";
+            copied_ = t.at + t.text.size();
             return f;
           }
       failAt(Code::UNKNOWN_NAME, "unknown name '" + std::string(t.text) + "' in expression", t.at, t.text.size());
@@ -242,17 +255,18 @@ class Parser {
     for (const auto& entry : kFunctions)
       if (entry.text == t.text) {
         if (entry.arity == 0) return list(t, entry.op);
-        const std::string wrong = std::string(t.text) + (entry.arity == 1 ? " takes one argument" : " takes two arguments");
+        static constexpr const char* counts[] = {"", " takes one argument", " takes two arguments", " takes three arguments"};
+        const std::string wrong = std::string(t.text) + counts[entry.arity];
         next();
         Fragment f = expression(kTernary);
         std::string text = std::string(t.text) + "(" + f.text;
         check();
-        if (entry.arity == 2) {
+        for (int i = 1; i < entry.arity; ++i) {
           if (!is(",")) fail(Code::ARITY, wrong);
           next();
-          const Fragment second = expression(kTernary);
-          append(f.ops, second.ops);
-          text += "," + second.text;
+          const Fragment more = expression(kTernary);
+          append(f.ops, more.ops);
+          text += "," + more.text;
           check();
         }
         if (!is(")")) fail(Code::ARITY, wrong);
@@ -379,6 +393,8 @@ class Parser {
   std::string_view text_;
   const std::vector<LetDecl>* lets_;
   size_t pos_ = 0;
+  std::string expanded_;  // source so far with lets written out, up to copied_
+  size_t copied_ = 0;
   Token tok_;
   std::string lexError_;
   int depth_ = 0;
@@ -432,6 +448,7 @@ bool verifyExpr(const ExprCode& code) {
         if (op.arg < 1 || op.arg > static_cast<int32_t>(kMaxExprOps)) return false;
         need = op.arg + (op.op == ExprOpCode::Sequence ? 1 : 0);
         delta = 1 - need; break;
+      case ExprOpCode::Euclid: need = 3; delta = -2; break;
       case ExprOpCode::JumpIfZero: need = 1; delta = -1; break;
       case ExprOpCode::Jump: break;
       default:
@@ -447,6 +464,16 @@ bool verifyExpr(const ExprCode& code) {
   }
   return depth[n] == 1;
 }
+
+namespace {
+// Spreads the hits as evenly as the steps allow, starting with one on step 0.
+int32_t euclid(int32_t hits, int32_t steps, int32_t index) {
+  if (hits < 1 || steps < 1) return 0;
+  int64_t i = index % steps;
+  if (i < 0) i += steps;
+  return i * hits % steps < hits;
+}
+}  // namespace
 
 int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
   std::array<int32_t, kMaxExprOps + 1> stack{};
@@ -468,6 +495,10 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
         stack[top - 1] = stack[top + static_cast<size_t>(i < 0 ? i + op.arg : i)];
         continue;
       }
+      case ExprOpCode::Euclid:
+        top -= 2;
+        stack[top - 1] = euclid(stack[top - 1], stack[top], stack[top + 1]);
+        continue;
       case ExprOpCode::Pick:
         top -= static_cast<size_t>(op.arg);
         stack[top] = stack[top + static_cast<size_t>(env.random(op.arg))];

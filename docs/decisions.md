@@ -12,8 +12,8 @@ Choices made where the specification was silent or allowed several readings.
 - FLOOD takes hue modulo 12 and lightness modulo 3.
 - DILATE copies whole cells.
 - Copying from outside a wall gives a grey dot and a `BOUNDS` warning.
-- `beat`, `rand`, `min`, `max`, `abs`, `seq`, `pick` and the `let` line are additions to the specified expressions. They are purely additive: existing sources, opcode IDs, snapshots and traces are unchanged, and the header stays `helix 0.1`. An older build rejects a source that uses them with `UNKNOWN_NAME`.
-- `let` refers only to earlier `let` lines, so it cannot loop. Changing one needs a reset, like any declaration.
+- `beat`, `rand`, `min`, `max`, `abs`, `seq`, `pick`, `euclid`, the `let` line and opcode 100, `IF`, are additions to the specified expressions. They are purely additive: existing sources, opcode IDs, snapshots and traces are unchanged, and the header stays `helix 0.1`. An older build rejects a source that uses them with `UNKNOWN_NAME`.
+- `let` refers only to earlier `let` lines, so it cannot loop. The editor sends a changed `let` to a running session as edits of the cells that use it, with the names written out. A grid exported after that shows them written out too.
 - `rand` takes the generator word modulo N, like `SHUFFLE`. `abs` of the most negative number wraps to itself.
 
 ## Runtime

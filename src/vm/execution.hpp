@@ -14,7 +14,7 @@ struct CommittedView final : ColourView {
 // One walker acting on its view: the committed grid beneath its private overlay. A null buffer
 // means the walker is moving during a commit and sees committed cells only.
 struct Execution final : ExprEnv, ColourView, CellBudget {
-  enum class Flow : uint8_t { Move, Stay, Halt };
+  enum class Flow : uint8_t { Move, Stay, Halt, Skip };
 
   Execution(Machine& machine, Walker& walker, RoundBuffer* roundBuffer, bool isPassive = false)
       : m(machine), w(walker), buffer(roundBuffer), passive(isPassive), p(machine.program()),

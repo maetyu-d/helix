@@ -109,11 +109,20 @@ const OperandTuple* Canvas::tuple(const Cell& c) const {
   return runtime_ && extra < state_.machine->extraPool.size() ? state_.machine->extraPool[extra].get() : nullptr;
 }
 
+QString Canvas::spelling(const Cell& c, int x, int y) const {
+  const OperandTuple* running = tuple(c);
+  if (runtime_ && running != nullptr && program_ && program_->grid.contains(x, y)) {
+    const Cell& written = program_->grid.at(x, y);
+    if (written.operand != 0 && written.opcode == c.opcode && program_->pool[written.operand].meaning() == running->meaning())
+      running = &program_->pool[written.operand];
+  }
+  return QString::fromStdString(spellInstruction(c, running));
+}
+
 QString Canvas::cellLabel(int x, int y) const {
   const Grid* g = shownGrid();
   if (g == nullptr || !g->contains(x, y)) return {};
-  const Cell& c = g->at(x, y);
-  return QString::fromStdString(spellInstruction(c, tuple(c)));
+  return spelling(g->at(x, y), x, y);
 }
 
 // ---- Navigation --------------------------------------------------------------------------
@@ -338,7 +347,7 @@ void Canvas::paintEvent(QPaintEvent*) {
           text = n == 0 ? QString() : QString::number(n);
           break;
         }
-        default: text = QString::fromStdString(spellInstruction(c, tuple(c))); break;
+        default: text = spelling(c, x, y); break;
       }
       const QRect inner = r.adjusted(s / 12, 0, -s / 12, 0);
       const bool muted = (view_ == View::Memory && c.value == 0) || (c.opcode == 0 && view_ != View::Harmony && view_ != View::Memory && view_ != View::Activity);
