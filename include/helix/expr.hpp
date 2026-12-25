@@ -27,7 +27,10 @@ enum class ExprOpCode : uint8_t {
   ScaleFifths,  // degree, mode
   ScaleOctaves,  // degree, mode
   Wrap,      // value, low, high
-  Fold       // value, low, high
+  Fold,      // value, low, high
+  Bit,       // value, index
+  Rotate,    // value, by, width
+  Lfsr       // value, width
 };
 
 enum class ExprName : uint8_t {

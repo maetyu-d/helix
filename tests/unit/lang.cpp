@@ -163,6 +163,43 @@ TEST(expr, chance_every_clamp) {
   CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Clamp, 0}}, false}));
   CHECK(verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Clamp, 0}}, false}));
 }
+TEST(expr, bit_rot_lfsr) {
+  CHECK_EQ(eval("bit(5,0)*100+bit(5,1)*10+bit(5,2)"), 101);
+  CHECK_EQ(eval("bit(-1,31)+bit(-1,32)+bit(-1,-1)"), 1);
+  CHECK_EQ(eval("rot(0x9,1,4)"), 0x3);
+  CHECK_EQ(eval("rot(0x9,-1,4)"), 0xC);
+  CHECK_EQ(eval("rot(0x9,5,4)"), 0x3);
+  CHECK_EQ(eval("rot(0xF9,0,4)"), 0x9);
+  CHECK_EQ(eval("rot(0x8001,1,16)"), 0x3);
+  CHECK_EQ(eval("rot(-0x7fffffff-1,1,32)"), 1);
+  CHECK_EQ(eval("rot(1,-1,99)"), -0x7fffffff - 1);
+  CHECK_EQ(eval("rot(3,1,0)+rot(3,7,-4)"), 2);
+  // Every width visits each value but 0 exactly once before it comes back.
+  for (int width = 2; width <= 12; ++width) {
+    std::vector<bool> seen(size_t{1} << width, false);
+    int32_t v = 1;
+    int count = 0;
+    do {
+      CHECK(v > 0 && v < (1 << width) && !seen[static_cast<size_t>(v)]);
+      seen[static_cast<size_t>(v)] = true;
+      v = eval("lfsr(" + std::to_string(v) + "," + std::to_string(width) + ")");
+      ++count;
+    } while (v != 1 && count < 5000);
+    CHECK_EQ(count, (1 << width) - 1);
+  }
+  CHECK_EQ(eval("lfsr(1,4)"), 0xC);
+  CHECK_EQ(eval("lfsr(0,4)"), eval("lfsr(1,4)"));
+  CHECK_EQ(eval("lfsr(0x31,4)"), eval("lfsr(1,4)"));
+  CHECK_EQ(eval("lfsr(1,1)"), eval("lfsr(1,2)"));
+  CHECK_EQ(eval("lfsr(1,32)"), eval("lfsr(1,40)"));
+  CHECK(eval("lfsr(-1,32)") != 0);
+  CHECK(exprError("bit(1)") == Code::ARITY);
+  CHECK(exprError("rot(1,2)") == Code::ARITY);
+  CHECK(exprError("lfsr(1)") == Code::ARITY);
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Bit, 0}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Rotate, 0}}, false}));
+  CHECK(verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Lfsr, 0}}, false}));
+}
 TEST(expr, wrap_fold) {
   const auto run = [](const char* name, int count) {
     std::string out;

@@ -31,7 +31,9 @@ constexpr FunctionEntry kFunctions[] = {{"min", ExprOpCode::Min, 2}, {"max", Exp
                                         {"every", ExprOpCode::Every, 2}, {"clamp", ExprOpCode::Clamp, 3},
                                         {"ramp", ExprOpCode::Ramp, 4}, {"bounce", ExprOpCode::Bounce, 2},
                                         {"fifths", ExprOpCode::ScaleFifths, 2}, {"octaves", ExprOpCode::ScaleOctaves, 2},
-                                        {"wrap", ExprOpCode::Wrap, 3}, {"fold", ExprOpCode::Fold, 3}};  // 0 takes a list
+                                        {"wrap", ExprOpCode::Wrap, 3}, {"fold", ExprOpCode::Fold, 3},
+                                        {"bit", ExprOpCode::Bit, 2}, {"rot", ExprOpCode::Rotate, 3},
+                                        {"lfsr", ExprOpCode::Lfsr, 2}};  // 0 takes a list
 
 // r0 to r15, or -1.
 int registerIndex(std::string_view word) {
@@ -515,13 +517,14 @@ bool verifyExpr(const ExprCode& code) {
       case ExprOpCode::Negate: case ExprOpCode::LogicalNot: case ExprOpCode::BitNot:
       case ExprOpCode::Abs: case ExprOpCode::Random: case ExprOpCode::Chance: need = 1; break;
       case ExprOpCode::Every: case ExprOpCode::Bounce: case ExprOpCode::ScaleFifths: case ExprOpCode::ScaleOctaves:
+      case ExprOpCode::Bit: case ExprOpCode::Lfsr:
         need = 2; delta = -1; break;
       case ExprOpCode::Ramp: need = 4; delta = -3; break;
       case ExprOpCode::Sequence: case ExprOpCode::Pick:
         if (op.arg < 1 || op.arg > static_cast<int32_t>(kMaxExprOps)) return false;
         need = op.arg + (op.op == ExprOpCode::Sequence ? 1 : 0);
         delta = 1 - need; break;
-      case ExprOpCode::Euclid: case ExprOpCode::Clamp: case ExprOpCode::Wrap: case ExprOpCode::Fold: need = 3; delta = -2; break;
+      case ExprOpCode::Euclid: case ExprOpCode::Clamp: case ExprOpCode::Wrap: case ExprOpCode::Fold: case ExprOpCode::Rotate: need = 3; delta = -2; break;
       case ExprOpCode::JumpIfZero: need = 1; delta = -1; break;
       case ExprOpCode::Jump: break;
       default:
@@ -568,6 +571,28 @@ int32_t foldInto(int32_t value, int32_t low, int32_t high) {
   int64_t i = (static_cast<int64_t>(value) - low) % (2 * span);
   if (i < 0) i += 2 * span;
   return static_cast<int32_t>(low + (i <= span ? i : 2 * span - i));
+}
+// The low width bits of a word. Widths outside 1 to 32 are brought into that range.
+uint32_t lowBits(int32_t width) { return width >= 32 ? 0xffffffffu : (1u << std::max(width, 1)) - 1u; }
+// The low width bits of value turned left by a number of places, or right if it is negative.
+int32_t rotate(int32_t value, int32_t by, int32_t width) {
+  const int32_t w = std::min(std::max(width, 1), 32);
+  const uint32_t v = static_cast<uint32_t>(value) & lowBits(w);
+  int32_t s = by % w;
+  if (s < 0) s += w;
+  if (s == 0) return static_cast<int32_t>(v);
+  return static_cast<int32_t>(((v << s) | (v >> (w - s))) & lowBits(w));
+}
+// One step of a shift register that visits every value of its width but 0 before it repeats.
+// Each entry is a tap mask checked to give the full cycle. 0 has no successor, so it counts as 1.
+int32_t lfsrStep(int32_t value, int32_t width) {
+  static constexpr uint32_t kTaps[33] = {0, 0, 0x3, 0x6, 0xC, 0x14, 0x30, 0x60, 0xB8, 0x110, 0x240, 0x500, 0xE08, 0x1C80, 0x3802,
+      0x6000, 0xD008, 0x12000, 0x20400, 0x72000, 0x90000, 0x140000, 0x300000, 0x420000, 0xE10000, 0x1200000, 0x2000023,
+      0x4000013, 0x9000000, 0x14000000, 0x20000029, 0x48000000, 0x80200003};
+  const int32_t w = std::min(std::max(width, 2), 32);
+  uint32_t v = static_cast<uint32_t>(value) & lowBits(w);
+  if (v == 0) v = 1;
+  return static_cast<int32_t>((v >> 1) ^ ((v & 1u) ? kTaps[w] : 0u));
 }
 // 0 up to steps-1 and back down without repeating the ends.
 int32_t bounce(int32_t index, int32_t steps) {
@@ -630,6 +655,20 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
       case ExprOpCode::Wrap:
         top -= 2;
         stack[top - 1] = wrapInto(stack[top - 1], stack[top], stack[top + 1]);
+        continue;
+      case ExprOpCode::Bit: {
+        --top;
+        const int32_t i = stack[top];
+        stack[top - 1] = i >= 0 && i < 32 ? static_cast<int32_t>((static_cast<uint32_t>(stack[top - 1]) >> i) & 1u) : 0;
+        continue;
+      }
+      case ExprOpCode::Lfsr:
+        --top;
+        stack[top - 1] = lfsrStep(stack[top - 1], stack[top]);
+        continue;
+      case ExprOpCode::Rotate:
+        top -= 2;
+        stack[top - 1] = rotate(stack[top - 1], stack[top], stack[top + 1]);
         continue;
       case ExprOpCode::Fold:
         top -= 2;

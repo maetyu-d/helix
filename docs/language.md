@@ -107,8 +107,13 @@ Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:
 | `fifths(STEP,MODE)` `octaves(STEP,MODE)` | The fifths and octaves that reach a step of a seven-note scale from its first note. Steps count from 0 and may be negative or above 6. Because pitch folds fifths into one octave, `octaves` is the whole octaves in STEP: 0 for steps 0-6, 1 for 7-13, -1 for -7 to -1 |
 | `wrap(V,LOW,HIGH)` | V carried round from HIGH back to LOW, both included. LOW if HIGH is below it |
 | `fold(V,LOW,HIGH)` | V turned back at LOW and HIGH, so it runs up and down between them. LOW if HIGH is not above it |
+| `bit(V,I)` | 1 when bit I of V is set, otherwise 0. Bit 0 is the lowest. 0 if I is outside 0 to 31 |
+| `rot(V,BY,WIDTH)` | The low WIDTH bits of V turned left by BY places, or right if BY is negative. Bits above WIDTH are dropped. WIDTH is kept between 1 and 32 |
+| `lfsr(V,WIDTH)` | The next value of a shift register WIDTH bits wide. Starting anywhere, it visits every value of that width except 0 once and then repeats: 15 steps for width 4, 255 for width 8. 0 counts as 1. WIDTH is kept between 2 and 32 |
 
 `seq(n,0,2,4)` steps on with every note. Every value in a list is worked out, even those not chosen.
+
+`examples/live/nibble.hlx` makes its tunes and rhythm from `bit`, `rot` and `lfsr` alone.
 
 `ROOT FIFTH(fifths(i,m)) OCT(octaves(i,m))` plays step `i` of a scale. Mode 0 is major, 1 dorian, 2 phrygian, 3 lydian, 4 mixolydian, 5 minor and 6 locrian. The scale is built from pure fifths unless the piece tempers it.
 

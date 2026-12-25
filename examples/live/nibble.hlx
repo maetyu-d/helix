@@ -1,0 +1,27 @@
+helix 0.1
+// Music from a few bits. Each voice keeps a small shift register in r0 and steps it with lfsr
+// before every note, so its tune repeats after 15 or 31 notes with no list written anywhere.
+// The bass rhythm is one 16-step pattern held in a number. bit reads a step of it and rot turns
+// it one place every bar. Change a width or a pattern while it plays. Runs until stopped.
+size 9 3
+root 110.0
+bpm 112
+seed 4
+let step t/(beat/4)
+let drum bit(rot(0x8925,step/16,16),step%16)
+let note(span) r0%span
+instrument sine "helix_live_test.scsyndef" "helix_live_test" gated {
+  freq freq
+  gate gate
+  out out 0
+  param amplitude amp 0.0 0.1 32768
+  param position pan -1.0 1.0 32768
+}
+walker bass 0 0 E FREE sine
+walker middle 0 1 E FREE sine
+walker top 0 2 E FREE sine
+grid {
+  ROOT STORE(0,lfsr(r0,3)) FIFTH(fifths(seq(r0,0,0,4,0,3,0,4,2),5)) OCT(1) SET(amplitude,50000) IF(drum) PLAY(beat/4) IF(!drum) REST(beat/4)
+  ROOT STORE(0,lfsr(r0,4)) FIFTH(fifths(note(7),5)) OCT(2+octaves(note(7),5)) SET(amplitude,12000+bit(r0,3)*16000) IF(bit(r0,0)|bit(r0,2)) PLAY(beat/2) IF(!(bit(r0,0)|bit(r0,2))) REST(beat/4)
+  ROOT STORE(0,lfsr(r0,5)) FIFTH(fifths(note(8),5)) OCT(3+octaves(note(8),5)) SET(amplitude,6000+bit(r0,4)*9000) SET(position,r0*2048) PLAY(beat/4) IF(bit(r0,1)) REST(beat/4)
+}

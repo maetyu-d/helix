@@ -140,3 +140,5 @@ Run by hand the same day from the command line, against scsynth playing into a s
 | 100 walkers, 8000 notes in 5 seconds | None late, everything cleaned up. Voices beyond the 128 limit were freed early with a warning each, as designed |
 | Server killed during playback | Reported as `TRANSPORT` after about 3 seconds, exit code 5 |
 | Fresh server afterwards | Connected and played normally |
+
+`bit`, `rot` and `lfsr` were added. The tap table behind `lfsr` was checked once outside the test suite for every width from 2 to 32: each gives the full cycle. The suite checks widths 2 to 12. `examples/live/nibble.hlx` passes `check --assets` and a 16-bar dry run without warnings; its bass hits fall on the steps of its pattern and move one place each bar. It has not been played aloud. During these checks the editor case `breakpoints` failed twice when the suites ran side by side, both times waiting at `workflow.cpp:451`, and passed every time it ran alone or in a rerun. The cause has not been found.
