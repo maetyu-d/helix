@@ -51,7 +51,10 @@ Choices made where the specification was silent or allowed several readings.
 - A walker is an outline round its cell plus a badge with its ID and a heading arrow. The selected walker has the heavy outline and the filled badge. An ended walker has a dashed outline.
 - Outside Topology the selected walker's last three cells carry fading outlines. Path lines over the labels are drawn only in Topology.
 - Direction instructions are drawn as arrows. Their spelling in the source and the Cell panel does not change.
-- A grid smaller than the view is centred.
+- A grid smaller than the view is centred, with a soft shadow and its row and column numbers round it. The numbers of the selection are bold and blue.
+- The transport buttons carry drawn icons beside their labels. The status strip starts with a mark whose shape follows the transport: a triangle while playing, a diamond at a breakpoint, deadlock or limit, a hollow square otherwise.
+- The palette is drawn as rounded swatches. The chosen one has a dark outline and bold label.
+- A cell that holds a walker badge shows one line fewer of arguments, so the badge never covers the instruction name.
 - Hovering over a cell shows its full instruction, what it does, its position, colour and value, and any walker on it.
 - File, Open example lists the pieces that come with HELIX. It looks inside the app bundle, beside the program, in `share/helix/examples`, then in the source tree it was built from.
 - A right-click on the grid offers the cell actions from the Edit and Transport menus. It moves the cursor to the cell under the pointer unless that cell is already selected.

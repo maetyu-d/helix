@@ -2,6 +2,10 @@
 
 #include <QApplication>
 #include <QFrame>
+#include <QIcon>
+#include <QPainter>
+#include <QPainterPath>
+#include <QStyledItemDelegate>
 #include <QPalette>
 #include <QStyleFactory>
 #include <QSyntaxHighlighter>
@@ -20,7 +24,7 @@ QTabBar::tab:selected { color: #1c1c1e; border-bottom-color: #2563eb; }
 QTabBar::tab:selected:focus { border-bottom: 3px solid #2563eb; height: 26px; }
 QTabWidget::pane { border: none; border-top: 1px solid #e2e2e6; background: #fafafb; }
 
-QToolButton { padding: 4px 11px; border: 1px solid #d4d4da; border-radius: 6px; background: #ffffff; color: #1c1c1e; }
+QToolButton { padding: 4px 10px 4px 8px; border: 1px solid #d4d4da; border-radius: 6px; background: #ffffff; color: #1c1c1e; }
 QToolButton:hover { background: #f1f1f4; }
 QToolButton:pressed { background: #e4e4e9; }
 QToolButton#play { background: #1c1c1e; border-color: #1c1c1e; color: #ffffff; font-weight: 600; }
@@ -43,7 +47,8 @@ QLineEdit#search { border: none; border-bottom: 1px solid #e2e2e6; padding: 6px 
 
 QStatusBar { background: #fafafb; border-top: 1px solid #e2e2e6; }
 QStatusBar::item { border: none; }
-QStatusBar QLabel { color: #55555c; padding: 1px 6px; }
+QStatusBar QLabel { color: #55555c; padding: 1px 4px; }
+QStatusBar QLabel#stateMark { padding: 0 0 0 8px; }
 QStatusBar QLabel#transport { color: #1c1c1e; font-weight: 600; }
 
 QScrollBar:vertical { width: 11px; background: transparent; margin: 0; }
@@ -136,5 +141,77 @@ QFrame* rule(bool vertical) {
 }
 
 void highlightSource(QTextDocument* doc) { new Highlighter(doc); }
+
+QIcon glyph(Glyph shape, const QColor& colour, int size) {
+  QIcon icon;
+  for (const int scale : {1, 2, 3}) {
+    QPixmap pixels((size + size / 3) * scale, size * scale);  // a gap on the right, before the label
+    pixels.fill(Qt::transparent);
+    QPainter q(&pixels);
+    q.setRenderHint(QPainter::Antialiasing);
+    q.scale(size * scale / 12.0, size * scale / 12.0);  // drawn on a 12 by 12 field
+    q.setPen(Qt::NoPen);
+    q.setBrush(colour);
+    const QPen line(colour, 1.6, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+    switch (shape) {
+      case Glyph::Play: q.drawPolygon(QPolygonF({{3, 1.5}, {10.5, 6}, {3, 10.5}})); break;
+      case Glyph::Pause:
+        q.drawRoundedRect(QRectF(2.5, 2, 2.6, 8), 0.6, 0.6);
+        q.drawRoundedRect(QRectF(6.9, 2, 2.6, 8), 0.6, 0.6);
+        break;
+      case Glyph::Step:
+        q.drawPolygon(QPolygonF({{1.5, 2}, {7.5, 6}, {1.5, 10}}));
+        q.drawRoundedRect(QRectF(8.4, 2, 2.2, 8), 0.6, 0.6);
+        break;
+      case Glyph::Reset: {
+        q.setBrush(Qt::NoBrush);
+        q.setPen(line);
+        q.drawArc(QRectF(2, 2.2, 8, 8), 60 * 16, 290 * 16);
+        q.setPen(Qt::NoPen);
+        q.setBrush(colour);
+        q.drawPolygon(QPolygonF({{5.2, 0.2}, {9.2, 2.4}, {5.6, 4.8}}));
+        break;
+      }
+      case Glyph::Linked: q.drawEllipse(QPointF(6, 6), 3.6, 3.6); break;
+      case Glyph::Unlinked:
+      case Glyph::Stopped:
+        q.setBrush(Qt::NoBrush);
+        q.setPen(line);
+        shape == Glyph::Stopped ? q.drawRoundedRect(QRectF(2.6, 2.6, 6.8, 6.8), 1, 1) : q.drawEllipse(QPointF(6, 6), 3.4, 3.4);
+        break;
+      case Glyph::Alert: q.drawPolygon(QPolygonF({{6, 1}, {11, 6}, {6, 11}, {1, 6}})); break;
+    }
+    q.end();
+    pixels.setDevicePixelRatio(scale);
+    icon.addPixmap(pixels);
+  }
+  return icon;
+}
+
+namespace {
+class Swatch : public QStyledItemDelegate {
+ public:
+  using QStyledItemDelegate::QStyledItemDelegate;
+  void paint(QPainter* q, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+    q->save();
+    q->setRenderHint(QPainter::Antialiasing);
+    const QRectF box = QRectF(option.rect).adjusted(1.5, 1.5, -1.5, -1.5);
+    const QColor back = index.data(Qt::BackgroundRole).value<QBrush>().color();
+    const bool chosen = option.state & QStyle::State_Selected, light = qGray(back.rgb()) > 225;
+    q->setPen(chosen ? QPen(QColor(28, 28, 30), 2) : light ? QPen(QColor(212, 212, 218), 1) : QPen(Qt::NoPen));
+    q->setBrush(back);
+    q->drawRoundedRect(chosen ? box.adjusted(0.5, 0.5, -0.5, -0.5) : box, 4, 4);
+    QFont f = option.font;
+    f.setPixelSize(11);
+    if (chosen) f.setWeight(QFont::DemiBold);
+    q->setFont(f);
+    q->setPen(index.data(Qt::ForegroundRole).value<QBrush>().color());
+    q->drawText(box, Qt::AlignCenter, index.data(Qt::DisplayRole).toString());
+    q->restore();
+  }
+};
+}  // namespace
+
+QAbstractItemDelegate* swatchDelegate(QObject* parent) { return new Swatch(parent); }
 
 }  // namespace helix::editor

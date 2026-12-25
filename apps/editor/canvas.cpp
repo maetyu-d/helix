@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <set>
 
 namespace helix::editor {
 
@@ -230,7 +231,7 @@ void Canvas::zoom(int steps) {
 void Canvas::fit() {
   cell_ = 40;
   fitted_ = true;
-  constexpr int kMargin = 12;
+  constexpr int kMargin = 26;  // room for the row and column numbers
   if (program_) cell_ = std::clamp(std::min((viewport()->width() - 2 * kMargin) / program_->width, (viewport()->height() - 2 * kMargin) / program_->height), 40, 128);
   updateRange();
   viewport()->update();
@@ -398,6 +399,35 @@ void Canvas::paintEvent(QPaintEvent*) {
   const int x0 = std::max(0, ox / s), y0 = std::max(0, oy / s), x1 = std::min(grid->width() - 1, (ox + W) / s), y1 = std::min(grid->height() - 1, (oy + H) / s);
   const auto rect = [&](int x, int y) { return QRect(x * s - ox, y * s - oy, s, s); };
   const QRect sheet(x0 * s - ox, y0 * s - oy, (x1 - x0 + 1) * s + 1, (y1 - y0 + 1) * s + 1);
+  // A grid that sits inside the view gets a soft shadow and its row and column numbers.
+  const bool floating = corner.x() > 0 && corner.y() > 0;
+  if (floating) {
+    for (int i = 3; i >= 1; --i) {
+      const int d = static_cast<int>(i * dpr);
+      q.fillRect(sheet.adjusted(-d, -d + static_cast<int>(dpr), d, d + static_cast<int>(dpr)), QColor(20, 20, 40, 7));
+    }
+    const int margin = static_cast<int>(std::min(corner.x(), corner.y()) * dpr);
+    if (margin >= 18 * dpr && s >= 24 * dpr) {
+      QFont digits = font;
+      digits.setPixelSize(static_cast<int>(10 * dpr));
+      const int band = static_cast<int>(16 * dpr), gap = static_cast<int>(5 * dpr);
+      const QRect chosen = selection();
+      for (int x = x0; x <= x1; ++x) {
+        const bool on = x >= chosen.left() && x <= chosen.right();
+        digits.setWeight(on ? QFont::Bold : QFont::Normal);
+        q.setFont(digits);
+        q.setPen(on ? kAccent : kFaint);
+        q.drawText(QRect(x * s - ox, sheet.top() - band - gap, s, band), Qt::AlignHCenter | Qt::AlignBottom, QString::number(x));
+      }
+      for (int y = y0; y <= y1; ++y) {
+        const bool on = y >= chosen.top() && y <= chosen.bottom();
+        digits.setWeight(on ? QFont::Bold : QFont::Normal);
+        q.setFont(digits);
+        q.setPen(on ? kAccent : kFaint);
+        q.drawText(QRect(sheet.left() - band * 2 - gap, y * s - oy, band * 2, s), Qt::AlignRight | Qt::AlignVCenter, QString::number(y));
+      }
+    }
+  }
   q.fillRect(sheet, Qt::white);
 
   const Walker* chosen = nullptr;
@@ -442,6 +472,12 @@ void Canvas::paintEvent(QPaintEvent*) {
   };
   const qsizetype bodyLines = s >= 56 * dpr ? 3 : s >= 36 * dpr ? 2 : s >= 24 * dpr ? 1 : 0;
   const bool code = view_ != View::Harmony && view_ != View::Memory && view_ != View::Activity;
+
+  // A cell with a walker badge keeps its top clear: one line fewer of arguments.
+  std::set<std::pair<int, int>> badged;
+  if (state_.machine && roomy)
+    for (const Walker& w : state_.machine->walkers)
+      if (w.status == Status::Active || w.id == walker_) badged.insert({w.x, w.y});
 
   q.setRenderHint(QPainter::Antialiasing, true);
   for (int y = y0; readable && y <= y1; ++y)
@@ -501,14 +537,15 @@ void Canvas::paintEvent(QPaintEvent*) {
           QFont bf = body;
           QStringList lines;
           const int smallest = std::max(least, body.pixelSize() * 4 / 5);  // then cut short; hovering shows the rest
-          for (; bodyLines > 0; bf.setPixelSize(bf.pixelSize() - 1)) {
+          const qsizetype room = bodyLines == 3 && badged.count({x, y}) != 0 ? 2 : bodyLines;
+          for (; room > 0; bf.setPixelSize(bf.pixelSize() - 1)) {
             const auto columns = std::max<qsizetype>(2, static_cast<qsizetype>(inner.width() / QFontMetricsF(bf).horizontalAdvance(QLatin1Char('0'))));
             lines = wrapCall(tail, columns);
             const bool whole = std::all_of(lines.begin(), lines.end() - 1, [](const QString& l) { return kSeparators.contains(l.back()); });
-            if (lines.size() <= bodyLines && whole) break;
+            if (lines.size() <= room && whole) break;
             if (bf.pixelSize() > smallest) continue;
-            if (lines.size() > bodyLines) {
-              lines = lines.mid(0, bodyLines);
+            if (lines.size() > room) {
+              lines = lines.mid(0, room);
               lines.last() = lines.last().left(std::max<qsizetype>(1, columns - 1)) + QChar(0x2026);
             }
             break;
@@ -655,7 +692,7 @@ void Canvas::paintEvent(QPaintEvent*) {
     q.fillRect(r.left(), r.top(), t, r.height(), colour);
     q.fillRect(r.right() - t + 1, r.top(), t, r.height(), colour);
   };
-  if (several) q.fillRect(area, QColor(kAccent.red(), kAccent.green(), kAccent.blue(), 20));
+  q.fillRect(area, QColor(kAccent.red(), kAccent.green(), kAccent.blue(), several ? 20 : 12));
   frame(area, weight, mark);
   frame(area.adjusted(weight, weight, -weight, -weight), std::max(1, weight / 2), Qt::white);
   if (several) frame(rect(cursor_.x(), cursor_.y()).adjusted(2 * weight, 2 * weight, -2 * weight + 1, -2 * weight + 1), std::max(1, weight / 2), mark);

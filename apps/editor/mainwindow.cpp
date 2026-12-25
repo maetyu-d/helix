@@ -148,6 +148,8 @@ void MainWindow::buildCentre() {
     b->setText(label);
     b->setToolTip(tip);
     b->setFocusPolicy(Qt::NoFocus);
+    b->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    b->setIconSize(QSize(16, 12));
     connect(b, &QToolButton::clicked, this, std::forward<decltype(slot)>(slot));
     return b;
   };
@@ -156,7 +158,7 @@ void MainWindow::buildCentre() {
     if (state_.connected) engine_->disconnectServer();
     else connectDialog();
   });
-  play_->setMinimumWidth(play_->fontMetrics().horizontalAdvance(tr("Pause")) + 20);
+  play_->setMinimumWidth(play_->fontMetrics().horizontalAdvance(tr("Pause")) + 44);
   auto* top = new QHBoxLayout;
   top->setSpacing(4);
   top->setContentsMargins(4, 0, 0, 0);
@@ -164,8 +166,12 @@ void MainWindow::buildCentre() {
   top->addWidget(views_);
   top->addStretch(1);
   top->addWidget(play_);
-  top->addWidget(button(tr("Step"), tr("Step one instruction (Return)"), [this] { step(); }));
-  top->addWidget(button(tr("Reset"), tr("Reset to the start (R)"), [this] { reset(); }));
+  auto* stepButton = button(tr("Step"), tr("Step one instruction (Return)"), [this] { step(); });
+  auto* resetButton = button(tr("Reset"), tr("Reset to the start (R)"), [this] { reset(); });
+  stepButton->setIcon(glyph(Glyph::Step, QColor(28, 28, 30)));
+  resetButton->setIcon(glyph(Glyph::Reset, QColor(28, 28, 30)));
+  top->addWidget(stepButton);
+  top->addWidget(resetButton);
   top->addWidget(connect_);
   top->addSpacing(8);
   left->addLayout(top);
@@ -210,10 +216,23 @@ void MainWindow::buildCentre() {
     statusBar()->addWidget(l, stretch);
     return l;
   };
+  // A mark whose shape follows the transport, then the items with hairlines between them.
+  stateMark_ = new QLabel;
+  stateMark_->setObjectName("stateMark");
+  statusBar()->addWidget(stateMark_);
+  const auto divider = [this] {
+    QFrame* line = rule(true);
+    line->setFixedHeight(12);
+    statusBar()->addWidget(line);
+  };
   transport_ = add("Transport");
+  divider();
   ticks_ = add("Position");
+  divider();
   active_ = add("Walkers");
+  divider();
   server_ = add("Server");
+  divider();
   faults_ = add("Faults");
   notice_ = add("Message", 1);
   statusBar()->setSizeGripEnabled(false);
@@ -279,7 +298,8 @@ void MainWindow::buildInspector() {
   palette_->setTabKeyNavigation(false);
   palette_->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
   palette_->verticalHeader()->setMinimumSectionSize(16);
-  palette_->verticalHeader()->setDefaultSectionSize(18);
+  palette_->verticalHeader()->setDefaultSectionSize(21);
+  palette_->setItemDelegate(swatchDelegate(palette_));
   palette_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   for (int r = 0; r < 13; ++r)
     for (int c = 0; c < 3; ++c) {
@@ -294,7 +314,7 @@ void MainWindow::buildInspector() {
       item->setData(Qt::UserRole, colour);
       palette_->setItem(r, c, item);
     }
-  palette_->setMinimumHeight(120);
+  palette_->setMinimumHeight(13 * 21 + 4);
   form->addRow(palette_);
   panels_->addTab(inspector_, tr("Cell"));
 
@@ -1178,6 +1198,20 @@ void MainWindow::refreshStrip() {
   ticks_->setToolTip(tr("Position being heard. Computed up to tick %1.").arg(state_.sentTick));
   play_->setText(running() ? tr("Pause") : tr("Play"));
   connect_->setText(state_.connected ? tr("Disconnect") : tr("Connect..."));
+  // Shapes as well as colours: a triangle while playing, a diamond for a stop that needs
+  // attention, a hollow square otherwise.
+  const bool alert = (state_.broke && !running()) || state_.machine->halt == Halt::Deadlock || state_.machine->halt == Halt::Limit;
+  const int look = running() ? 1 : alert ? 2 : 0, link = state_.connected ? 1 : 0;
+  if (look != shownLook_) {
+    shownLook_ = look;
+    play_->setIcon(glyph(look == 1 ? Glyph::Pause : Glyph::Play, Qt::white));
+    stateMark_->setPixmap(glyph(look == 1 ? Glyph::Play : look == 2 ? Glyph::Alert : Glyph::Stopped,
+                                look == 1 ? QColor(22, 163, 74) : look == 2 ? QColor(217, 45, 32) : QColor(140, 140, 148), 10).pixmap(13, 10));
+  }
+  if (link != shownLink_) {
+    shownLink_ = link;
+    connect_->setIcon(glyph(link == 1 ? Glyph::Linked : Glyph::Unlinked, link == 1 ? QColor(22, 163, 74) : QColor(140, 140, 148)));
+  }
   int active = 0;
   for (const Walker& w : state_.machine->walkers) active += w.status == Status::Active;
   active_->setText(tr("%n walker(s)", nullptr, active));

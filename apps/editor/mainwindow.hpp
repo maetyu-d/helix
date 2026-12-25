@@ -91,6 +91,8 @@ class MainWindow : public QMainWindow {
   void noteRecent(const QString& path);
   void rebuildRecent();
   QMenu* recent_ = nullptr;
+  QLabel* stateMark_ = nullptr;
+  int shownLook_ = -1, shownLink_ = -1;  // what the icons show now
   QList<QAction*> gridActions_;  // nullptr marks a separator
   QLabel *position_ = nullptr, *fullText_ = nullptr, *meaning_ = nullptr, *sourceErrors_ = nullptr;
   QSpinBox *column_ = nullptr, *row_ = nullptr, *hue_ = nullptr, *light_ = nullptr;
