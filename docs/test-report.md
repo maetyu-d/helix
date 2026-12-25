@@ -122,7 +122,7 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 `examples/live/hits.hlx` was played once the same way, with `--until 51840`: 311 notes, none late, nothing left behind. The user heard all three voices.
 
-`examples/live/colours.hlx` has only had a dry run. It has not been played aloud.
+`examples/live/colours.hlx` was played aloud from the editor on scsynth 3.14.1 and heard by the user. Its note counts were not measured in that run.
 
 Under the address sanitiser with four cases running at once, `breakpoints` failed once (it stopped one instruction early) and `timestep_run_and_pause` failed once on an earlier day. Neither failed again: `breakpoints` then passed 22 runs in a row, 14 of them with other cases running beside it. The cause is not known.
 
