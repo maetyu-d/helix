@@ -118,7 +118,7 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 `examples/live/arc.hlx` was played twice the same way, with `--until 46080`: 216 notes each time, none late, nothing left behind. The user heard it.
 
-`examples/live/scale.hlx` has only had a dry run. It has not been played aloud.
+`examples/live/scale.hlx` was played once the same way, with `--until 48000`: 125 notes, none late, nothing left behind. The user heard it.
 
 Under the address sanitiser with four cases running at once, `breakpoints` failed once (it stopped one instruction early) and `timestep_run_and_pause` failed once on an earlier day. Neither failed again: `breakpoints` then passed 22 runs in a row, 14 of them with other cases running beside it. The cause is not known.
 
