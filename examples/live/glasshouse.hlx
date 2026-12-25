@@ -1,0 +1,120 @@
+helix 0.1
+// A melodic piece in six sections, 64 bars round, on boustro's acid set.
+//   bars  0-7   opening: pads and a slow bell tune, nothing else
+//   bars  8-23  half-time beat, a long bass under the tune at twice the speed
+//   bars 24-39  the break: fast drums with ghost notes and rolls, a busy bass, a singing lead
+//   bars 40-47  hush: drums and bass fall away, the tune slows over new chords
+//   bars 48-59  the peak: everything, the bell an octave up and twice as fast again
+//   bars 60-63  close: pads and the slow tune, then round again
+// A snare roll leads into the break and the peak. Falling toms lead out of them.
+// The colour of the big block is the chord, as in acidjazz.hlx: the bottom row repaints it every
+// two bars, one tick ahead of the bar line so that every voice sees the new chord. 7 is F, 8 is C, 9 is G, 10 is D minor, 11 is A minor.
+// The drum rhythms are numbers read a bit at a time, one bit for each sixteenth of the bar.
+// Runs until stopped.
+size 7 10
+root 41.25
+bpm 156
+seed 31
+let bar t/(beat*4)
+let part bar%64
+let sec (part>=8)+(part>=24)+(part>=40)+(part>=48)+(part>=60)
+let drive seq(sec,0,1,2,0,2,0)
+let busy drive==2
+let pos t/(beat/4)%16
+let roll (part==23)+(part==47)
+let drop (part==39)+(part==59)
+let rise clamp(part+1,1,4)
+let mode seq(11-h,5,1,4,0,3)
+let lift wrap(f*7,0,11)<wrap(h*7,0,11)
+let up(by) octaves(by,mode)+lift
+let chord seq((t+1)/(beat*8),7,8,7,8,7,8,11,9,7,8,11,9,11,7,8,9,11,7,8,9,10,11,7,9,7,9,11,8,7,9,7,8)
+let tune seq(n,4,7,9,8,7,4,6,4,2,4,7,11,9,8,7,4)
+let sing seq(n,7,8,9,11,9,8,7,4)
+let low seq(busy,seq(n,0,0,4),seq(n,0,7,4,0,2,4,7,9,7,4,2,0,-1,0,4,6))
+let thump seq(drive,0,0x0401,seq(bar,0x0401,0x0409,0x0441,0x4403))
+let crack seq(drive,0,0x0100,seq(bar,0x1010,0x9210,0x1010,0x5290))
+let twice bit(seq(bar*5,0,0x8000,0,0x0080,0x4000,0),pos)*busy+roll*(pos>=8)
+let tick bit(rot(0x8421,bar,16),pos)*busy
+instrument bass "acid/boustroAccent303.scsyndef" "boustroAccent303" persistent {
+  freq freq
+  gate open
+  out out 0
+  param level amp 0.0 0.5 40000
+  param hit t_hit 1.0 1.0 0
+  param accent t_accent 0.0 1.0 0
+  param slide slide 0.0 0.3 0
+}
+instrument lead "acid/acidOto3091.scsyndef" "acidOto3091" gated {
+  freq freq
+  gate gate
+  length i_boustroHold
+  out out 0
+  param level amp 0.0 0.14 0
+  param place pan -1.0 1.0 40000
+  param sweep filterRange 0.0 3.0 54000
+  param glide lagTime 0.0 0.12 20000
+}
+instrument long "acid/boustroHotrod309.scsyndef" "boustroHotrod309" gated {
+  freq freq
+  gate gate
+  length i_boustroHold
+  out out 0
+  param level amp 0.0 0.3 0
+  param soft attack 0.0 0.2 40000
+  param place pan -1.0 1.0 22000
+}
+instrument stab "acid/fmBass.scsyndef" "fmBass" oneshot {
+  freq freq
+  out out 0
+  param level amp 0.0 0.2 0
+  param ring rel 0.1 2.5 12000
+  param ratio modRatio 2.0 2.0 0
+  param bright modIndex 0.0 500.0 40000
+  param grit modFB 0.0 0.4 8000
+}
+instrument kick "acid/kick_oto309.scsyndef" "kick_oto309" oneshot {
+  out out 0
+  param level amp 0.0 0.38 0
+}
+instrument snare "acid/snareOto309.scsyndef" "snareOto309" oneshot {
+  freq freq
+  out out 0
+  param level amp 0.0 0.24 0
+  param snap att 0.005 0.05 12000
+}
+instrument hat "acid/hihatElectro.scsyndef" "hihatElectro" oneshot {
+  out out 0
+  param level amp 0.0 0.3 0
+  param ring rel 0.03 0.4 0
+  param place pan -1.0 1.0 32768
+}
+instrument tom "acid/sosTom.scsyndef" "sosTom" oneshot {
+  freq freq
+  out out 0
+  param level amp 0.0 0.02 0
+  param body drumModeAmp 2.0 2.0 0
+  param stick stickRel 0.002 0.002 0
+  param place pan -1.0 1.0 32768
+}
+walker chords 0 9 E FREE
+walker bass 0 0 E FREE bass
+walker bell 0 1 E FREE stab
+walker lead 0 2 E FREE lead
+walker pad 0 3 E FREE long
+walker air 0 4 E FREE long
+walker tom 0 5 E FREE tom
+walker kick 0 6 E FREE kick
+walker snare 0 7 E FREE snare
+walker hat 0 8 E FREE hat
+grid {
+  ROOT [0.1]SET(level,seq(sec,0,32000,40000,20000,44000,0)) [7.1]FIFTH(fifths(low,mode)) [7.1]OCT(up(low)) [7.1]SET(slide,(chance(30)|!busy)*26000) [7.1]SET(accent,every(4,n)*busy*65535) [7.1]PLAY(seq(busy,seq(sec==3,seq(n,beat*3/2,beat*3/2,beat),beat*4),seq(n,beat/2,beat/4,beat/4,beat/2,beat/4,beat/4,beat/2,beat/2,beat/4,beat/4,beat/2)))
+  ROOT [0.1]SET(level,seq(sec,6500*rise,36000,30000,22000,42000,20000)+every(4,n)*9000) [7.1]FIFTH(fifths(tune,mode)) [7.1]OCT(3+(sec==4)+up(tune)) [7.1]SET(ring,seq(sec,52000,26000,18000,60000,14000,60000)) [7.1]SET(bright,seq(sec,7000,14000,20000,6000,28000,6000)) [7.1]PLAY(seq(sec,beat,beat/2,beat/2,beat,beat/4,beat))
+  ROOT [0.1]SET(level,seq(sec,0,(part>=16)*22000,36000,0,50000,0)) [7.1]FIFTH(fifths(sing,mode)) [7.1]OCT(3+up(sing)) [7.1]SET(place,fold(n*9000,16000,50000)) [7.1]SET(sweep,seq(sec,0,20000,40000,0,60000,0)) [7.1]PLAY(seq(n,beat*3,beat,beat*2,beat*2,beat*3,beat,beat*2,beat*2))
+  ROOT [0.1]SET(level,seq(sec,11000*rise,38000,30000,50000,42000,46000)) [7.1]FIFTH(fifths(seq(n,2,4,2,6),mode)) [7.1]OCT(2+up(seq(n,2,4,2,6))) [7.1]SET(place,22000) [7.1]. [7.1]PLAY(beat*8)
+  ROOT [0.1]SET(level,seq(sec,8000*rise,30000,24000,44000,36000,40000)) [7.1]FIFTH(fifths(seq(n,6,8,4,8),mode)) [7.1]OCT(3+up(seq(n,6,8,4,8))) [7.1]SET(place,44000) [7.1]. [7.1]PLAY(beat*4)
+  ROOT [0.1]SET(level,(roll+drop)*(pos>=8)*(24000+rand(28000))) [7.1]FIFTH(fifths(seq(drop,pos-12,11-pos),mode)) [7.1]OCT(1+up(seq(drop,pos-12,11-pos))) [7.1]SET(place,pos*4096) [7.1]. [7.1]PLAY(beat/4)
+  . SET(level,bit(thump,pos)*(1-drop*(pos>=8))*(50000+bit(0x0001,pos)*10000)) PLAY(beat/4) . . . .
+  ROOT OCT(2) STORE(1,twice) SET(level,seq(roll,max(bit(crack,pos),r1)*seq(bit(0x1110,pos),18000+rand(6000),52000)*(1-drop*(pos>=8)),7000+pos*3200)) PLAY(beat/(4<<r1)) . .
+  . SET(level,seq(drive,(sec==3)*chance(30)*8000,(pos%2==0)*(11000+(pos%4==2)*12000),9000+(pos%4==2)*14000+rand(6000))) SET(ring,seq(drive,40000,6000+(pos==14)*30000,2000+chance(6)*40000)) SET(place,rand(65536)) PLAY(beat/(4<<tick)) . .
+  REST(beat*8-1) FLOOD(2,0,chord,1) REST(1) . . . .
+}
