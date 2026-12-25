@@ -64,7 +64,7 @@ TEST(sc, definitions_go_as_bytes_and_large_ones_by_path) {
   REQUIRE(large.world.count("/d_load") == 1);
   for (const auto& s : large.world.sent)
     for (const auto& m : s.messages)
-      if (m.address == "/d_load") CHECK(m.string(0) == (large.directory / "defs/big.scsyndef").string());
+      if (m.address == "/d_load") CHECK(m.string(0) == (large.directory / "defs/big.scsyndef").lexically_normal().string());  // backslashes on Windows
 }
 TEST(sc, length_binding_sends_seconds_when_known) {
   const std::string timed = "instrument t \"defs/glass.scsyndef\" \"glass\" gated {\n  freq freq\n  gate gate\n  length pan\n}\n";
