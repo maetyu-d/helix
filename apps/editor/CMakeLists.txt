@@ -17,5 +17,7 @@ if(APPLE)
     set(deploy_options DEPLOY_TOOL_OPTIONS -codesign=-)  # ad hoc, enough to run locally
   endif()
 endif()
-qt_generate_deploy_app_script(TARGET helix_editor OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR ${deploy_options})
-install(SCRIPT ${deploy_script})
+if(Qt6_VERSION VERSION_GREATER_EQUAL 6.5)  # older Qt cannot write this script
+  qt_generate_deploy_app_script(TARGET helix_editor OUTPUT_SCRIPT deploy_script NO_UNSUPPORTED_PLATFORM_ERROR ${deploy_options})
+  install(SCRIPT ${deploy_script})
+endif()

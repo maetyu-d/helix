@@ -6,7 +6,7 @@ A two-dimensional language for music in stacked perfect fifths. Walkers cross a 
 
 You need CMake 3.25, Ninja and a C++20 compiler. Configuring never downloads anything.
 
-Tested on macOS 26.4 with Apple silicon and Apple clang 21. Windows, Linux and Intel Macs have not been tried.
+Tested on macOS 26.4 with Apple silicon and Apple clang 21. The command-line tool also builds and passes its tests on Ubuntu 24.04 and Windows Server 2022. The editor there, live sound there, and Intel Macs have not been tried.
 
 ```bash
 cmake --preset release
