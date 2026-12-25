@@ -4,7 +4,8 @@ helix 0.1
 // block. That step moves the pitch by the difference in hue, in fifths, which makes the root
 // of the chord. The hue also picks the scale, so the colour of the block is the chord:
 //   magenta 11 Am7, purple 10 Dm7, 9 G7, 8 Cmaj7, 7 Fmaj7.
-// The bottom row repaints the block at every bar. Pause and repaint it yourself to hear another chord.
+// The bottom row repaints the block for every bar, one tick ahead of the bar line so that every
+// voice sees the new chord. Pause and repaint it yourself to hear another chord.
 // The yellow block is the drums. When it turns green they stop for a two-bar break, all but the hat.
 // The rhythm works against all this. Every voice has its own list of note lengths, with triplets,
 // fives and rolls, and the lists have different totals, so the parts drift against each other.
@@ -24,6 +25,7 @@ seed 23
 let bar t/(beat*4)
 let in(from) bar>=from
 let part bar%40
+let next (t+1)/(beat*4)%40
 let calm part>=24
 let mood (part>=22)+(part>=24)-(part>=38)
 let leave clamp(t%(beat*160)/beat-88,0,8)
@@ -123,5 +125,5 @@ grid {
   ROOT [3.1]SET(level,in(3)*seq(h==4,((h==3)*8+(h==2)*(8-leave))*(seq(n,0,54000,0,9000,50000,6000,0,58000,12000,0,46000)+chance(20)*7000)/8,6000+arrive*6000)) [3.1]OCT(2) [3.1]PLAY(seq(h==4,seq(n,beat,beat*3/4,beat/4,beat/2,beat/2,beat/6,beat/6,beat/6,beat*3/4,beat/4,beat),beat/seq(arrive>=4,4,8))) [3.1]. [3.1].
   . [3.1]SET(level,in(1)*seq(h==6,(9000+every(seq(bar,3,4,5,2),n)*20000+rand(8000))*max(drums,(h==5)*4)/8,chance(22)*6000)) [3.1]SET(ring,seq(h==6,chance(8)*50000+(h==2)*leave*3000+rand(9000),30000+rand(30000))) [3.1]SET(place,rand(65536)) [3.1]PLAY(beat/seq(n,4,4,8,8,8,8,6,6,6,3,5,5,5,5,5,4,2,12,12,12,12,12,12,4)) [3.1].
   . [3.1]SET(level,in(5)*(h==3)*seq(n,50000,0,0,40000,0)) [3.1]PLAY(seq(n,beat*2,beat*5/4,beat*3/4,beat*3/2,beat)) [3.1]. [3.1]. [3.1].
-  FLOOD(2,0,seq(calm,seq(part,11,10,9,8,7,10,9,11),seq((part-24)/2,7,8,10,8,7,8,10,9)),1) FLOOD(1,5,seq((part>=14)-(part>=16)+(part>=22)*2+(part>=24)+(part>=38),3,5,2,6,4),1) REST(beat*4) . . .
+  REST(beat*4-1) FLOOD(2,0,seq(next>=24,seq(next,11,10,9,8,7,10,9,11),seq((next-24)/2,7,8,10,8,7,8,10,9)),1) FLOOD(1,5,seq((next>=14)-(next>=16)+(next>=22)*2+(next>=24)+(next>=38),3,5,2,6,4),1) REST(1) . .
 }
