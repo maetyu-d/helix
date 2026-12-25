@@ -110,6 +110,8 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 `examples/live/wander.hlx` was played twice the same day from the command line through the built-in speakers, with `--until 46080`. Each run started 77 notes, none late, and left no notes or groups of its own behind. The user heard both voices.
 
+`examples/live/round.hlx` was played once the same way, with `--until 49920`: 183 notes, none late, nothing left behind. The user heard the three voices enter one after another.
+
 Run by hand the same day from the command line, against scsynth playing into a silent virtual device. These projects are not kept in the repository.
 
 | Case | Outcome |
