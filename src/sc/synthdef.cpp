@@ -117,7 +117,8 @@ std::vector<Diagnostic> checkAssets(const Program& program, const std::filesyste
     }
     const auto [owner, fresh] = owners.emplace(i.definition, path);
     if (!fresh && owner->second != path) fail("definition \"" + i.definition + "\" is also loaded from " + owner->second.string());
-    std::vector<std::string> controls{i.freq};
+    std::vector<std::string> controls;
+    if (!i.freq.empty()) controls.push_back(i.freq);
     if (!i.gate.empty()) controls.push_back(i.gate);
     if (!i.out.empty()) controls.push_back(i.out);
     if (!i.length.empty()) controls.push_back(i.length);

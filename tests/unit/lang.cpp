@@ -455,7 +455,7 @@ TEST(source, instrument_rules) {
   CHECK_EQ(compileError(inst("gated", "freq f\ngate g\nlength g\n")), Code::DUPLICATE);
   CHECK_EQ(compileError(inst("gated", "freq f\ngate g\nlength a\nlength b\n")), Code::DUPLICATE);
   CHECK_EQ(compileError(inst("sustained", "freq f\n")), Code::UNKNOWN_NAME);
-  CHECK_EQ(compileError(inst("oneshot", "")), Code::MISSING);
+  build(inst("oneshot", ""));  // unpitched
   CHECK_EQ(compileError(inst("gated", "freq f\n")), Code::MISSING);
   CHECK_EQ(compileError(inst("oneshot", "freq f\ngate g\n")), Code::MISSING);
   CHECK_EQ(compileError(inst("oneshot", "freq f\nfreq g\n")), Code::DUPLICATE);

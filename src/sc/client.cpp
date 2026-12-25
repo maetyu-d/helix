@@ -203,9 +203,9 @@ bool Client::submit(const Program& program, const std::vector<Event>& events, ui
     switch (e.op) {
       case EventOp::Start: {
         if (e.suppressed) break;
-        const auto hz = frequency(e.root, e.fifths, e.octaves);
-        if (!hz) break;
         const InstrumentDecl& i = program.instruments[static_cast<size_t>(e.instrument)];
+        const auto hz = i.freq.empty() ? std::nullopt : frequency(e.root, e.fifths, e.octaves);
+        if (!hz && !i.freq.empty()) break;
         // A persistent instrument keeps one node per walker and retunes it.
         const auto kept = i.persistent ? kept_.find({e.walker, e.instrument}) : kept_.end();
         const auto alive = kept == kept_.end() ? nodes_.end() : nodes_.find(kept->second);
@@ -216,8 +216,8 @@ bool Client::submit(const Program& program, const std::vector<Event>& events, ui
           problem(Code::TRANSPORT, Severity::Error, "node IDs are exhausted, reconnect to continue");
           return false;
         }
-        OscMessage m = reuse ? OscMessage{"/n_set", {id, i.freq, static_cast<float>(*hz)}}
-                             : OscMessage{"/s_new", {i.definition, id, int32_t{1}, group_, i.freq, static_cast<float>(*hz)}};
+        OscMessage m = reuse ? OscMessage{"/n_set", {id}} : OscMessage{"/s_new", {i.definition, id, int32_t{1}, group_}};
+        if (hz) { m.args.emplace_back(i.freq); m.args.emplace_back(static_cast<float>(*hz)); }
         if (i.gated) { m.args.emplace_back(i.gate); m.args.emplace_back(1.0f); }
         if (!i.length.empty()) {
           // Seconds until the release, so the definition can time it to the sample. -1 when unknown.

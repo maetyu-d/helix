@@ -607,7 +607,6 @@ class Compiler {
     }
     if (!closed) fatal(Code::SYNTAX, "unterminated instrument block");
     if (!valid) return;
-    if (d.freq.empty()) open.fail(Code::MISSING, "instrument needs one freq binding", 0, open.text.size());
     if (d.gated == d.gate.empty()) open.fail(Code::MISSING, d.gated ? "gated and persistent instruments need a gate binding" : "oneshot instrument cannot bind gate", 0, open.text.size());
     if (!d.gated && !d.length.empty()) open.fail(Code::MISSING, "oneshot instrument cannot bind length", 0, open.text.size());
     p.instruments.push_back(std::move(d));

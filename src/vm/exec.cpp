@@ -651,7 +651,7 @@ void Execution::startVoice(bool hold) {
   const auto& bank = w.banks[static_cast<size_t>(w.instrument)];
   for (size_t k = 0; k < i.params.size(); ++k) e.controls.emplace_back(i.params[k].logical, bank[k]);
   std::sort(e.controls.begin(), e.controls.end());
-  if (!frequency(p.root, e.fifths, e.octaves)) {
+  if (!i.freq.empty() && !frequency(p.root, e.fifths, e.octaves)) {  // an unpitched instrument always sounds
     e.suppressed = true;
     warn(Code::FREQUENCY_RANGE, "frequency outside 1-20000 Hz, server start suppressed");
   }

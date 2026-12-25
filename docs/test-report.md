@@ -14,7 +14,7 @@ Revision 0.1.0, 25 December 2026. Apple M1, 8 cores, 16 GB, macOS 26.4, Apple cl
 | `cmake --install` with editor | Installed app started with its own Qt, signature valid |
 | `cpack`, headless | Archive holds the CLI, docs and examples |
 
-The headless suites contain 155 cases. Every conformance case A01-D01 and T01-T04 has a test. All 101 opcodes execute.
+The headless suites contain 156 cases. Every conformance case A01-D01 and T01-T04 has a test. All 101 opcodes execute.
 
 Source, OSC, SynthDef and snapshot decoding get bounded random-input tests with fixed seeds. No coverage-guided fuzzer has been run. The reference traces were recorded by HELIX itself, so they detect changes but do not independently prove correctness.
 
@@ -124,7 +124,7 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 `examples/live/colours.hlx` was played aloud from the editor on scsynth 3.14.1 and heard by the user. Its note counts were not measured in that run.
 
-The opt-in live check (`HELIX_LIVE_PORT=57111 helix_tests live`) passed on scsynth 3.14.1: 8 notes started, 8 ended by themselves, none late. On the same server a definition that ignores `gate` and ends only from the `length` binding also ended all 8 of 8 notes. Both loaded their definitions as bytes. The `persistent` lifetime has only been run against the fake server.
+The opt-in live check (`HELIX_LIVE_PORT=57111 helix_tests live`) passed on scsynth 3.14.1: 8 notes started, 8 ended by themselves, none late. On the same server a definition that ignores `gate` and ends only from the `length` binding also ended all 8 of 8 notes. Both loaded their definitions as bytes. `examples/live/acid.hlx` ran for eight seconds on the same server from the command line: 104 notes started, none late, no server errors. It uses a persistent bass, a lead with a `length` binding and three drums without `freq`. Whether the user heard it is not recorded.
 
 Under the address sanitiser with four cases running at once, `breakpoints` failed once (it stopped one instruction early) and `timestep_run_and_pause` failed once on an earlier day. Neither failed again: `breakpoints` then passed 22 runs in a row, 14 of them with other cases running beside it. The cause is not known.
 

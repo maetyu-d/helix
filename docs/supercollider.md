@@ -26,7 +26,7 @@ The fields are the alias, the compiled file relative to the document, the defini
 
 | Binding | Sends |
 |---|---|
-| `freq CONTROL` | Frequency in Hz. Required |
+| `freq CONTROL` | Frequency in Hz. Leave it out for an unpitched sound such as a drum. Such an instrument sounds whatever the walker's pitch |
 | `gate CONTROL` | 1 at start, 0 at release. Required for `gated` and `persistent`, not allowed for `oneshot` |
 | `length CONTROL` | The note's length in seconds, sent with the start. -1 when it is not known. Optional, not allowed for `oneshot`. See [Timing](#timing) |
 | `out CONTROL BUS` | A fixed bus number. Optional |

@@ -127,6 +127,20 @@ TEST(sc, persistent_instrument_keeps_one_node_per_walker) {
   CHECK(r.player.state() == Player::State::Finished);
   CHECK(r.world.synths().empty());
 }
+TEST(sc, unpitched_instrument_sends_no_frequency_and_always_sounds) {
+  // Row 30 of an ABSOLUTE walker is far outside 1-20000 Hz, which would silence a pitched voice.
+  std::string rows;
+  for (int y = 0; y < 30; ++y) rows += ".\n";
+  Rig r(source("instrument drum \"defs/ping.scsyndef\" \"ping\" oneshot {\n  param amplitude amp 0.0 1.0 65535\n}\nwalker A 0 30 E ABSOLUTE drum", rows + "PLAY(96)"));
+  REQUIRE(r.attach());
+  REQUIRE(r.player.play());
+  r.run(100 + 120);
+  REQUIRE(r.world.count("/s_new") >= 2);
+  for (const auto& s : r.world.sent)
+    for (const auto& m : s.messages)
+      if (m.address == "/s_new") CHECK(m.args == (std::vector<OscArg>{std::string("ping"), m.args[1], int32_t{1}, r.player.client()->group(), std::string("amp"), 1.0f}));
+  CHECK(!r.reported(Code::FREQUENCY_RANGE));
+}
 TEST(sc, T02_release_precedes_start_in_one_bundle) {
   Rig r(kLoop);
   REQUIRE(r.attach());

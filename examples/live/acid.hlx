@@ -1,0 +1,57 @@
+helix 0.1
+// An acid pattern on six definitions from boustro's acid set. See acid/README.md for their authors.
+// The bass is persistent: one node that every note retunes, so accents and slides carry over.
+// The lead's releases are timed by the definition, from the length binding.
+// The drums are unpitched and have no freq binding. Runs until stopped.
+size 8 6
+root 55.0
+bpm 124
+seed 3
+let step t/(beat/4)
+instrument bass "acid/boustroAccent303.scsyndef" "boustroAccent303" persistent {
+  freq freq
+  gate open
+  out out 0
+  param level amp 0.0 0.2 32768
+  param hit t_hit 1.0 1.0 0
+  param accent t_accent 0.0 1.0 0
+  param slide slide 0.0 0.3 0
+}
+instrument lead "acid/acidOto3091.scsyndef" "acidOto3091" gated {
+  freq freq
+  gate gate
+  length i_boustroHold
+  out out 0
+  param level amp 0.0 0.2 16000
+}
+instrument kick "acid/kick_oto309.scsyndef" "kick_oto309" oneshot {
+  out out 0
+  param level amp 0.0 0.5 40000
+}
+instrument hat "acid/hihatElectro.scsyndef" "hihatElectro" oneshot {
+  out out 0
+  param level amp 0.0 0.2 26000
+}
+instrument clap "acid/clapOto309.scsyndef" "clapOto309" oneshot {
+  out out 0
+  param level amp 0.0 0.3 30000
+}
+instrument snare "acid/snareOto309.scsyndef" "snareOto309" oneshot {
+  freq freq
+  out out 0
+  param level amp 0.0 0.3 26000
+}
+walker bass 0 0 E FREE bass
+walker lead 0 1 E FREE lead
+walker kick 0 2 E FREE kick
+walker hat 0 3 E FREE hat
+walker clap 0 4 E FREE clap
+walker snare 0 5 E FREE snare
+grid {
+  ROOT FIFTH(seq(step/2,0,0,1,0,-2,0,3,1)) SET(accent,every(3,n)*65535) SET(slide,every(2,n)*20000) PLAY(beat/4) REST(beat/4) . .
+  ROOT OCT(2) FIFTH(fifths(bounce(n,5),5)) IF(euclid(3,8,step)) PLAY(beat/4) IF(!euclid(3,8,step)) REST(beat/4) .
+  . . . . PLAY(beat/4) REST(beat*3/4) . .
+  . . . . REST(beat/2) PLAY(beat/4) REST(beat/4) .
+  . . . REST(beat) PLAY(beat/4) REST(beat*3/4) . .
+  ROOT OCT(1) FIFTH(1) IF(euclid(2,16,step+6)) PLAY(beat/4) IF(!euclid(2,16,step+6)) REST(beat/4) .
+}
