@@ -46,6 +46,7 @@ struct Event {
   bool suppressed = false;  // frequency outside 1-20000 Hz, no server start
   bool held = false;        // started by HOLD
   int32_t value = 0;        // TRACE value
+  uint64_t length = 0;      // ticks until the release when known at the start, else 0. Not in snapshots or traces
   std::vector<std::pair<std::string, uint16_t>> controls;  // sorted by logical name
 };
 

@@ -33,7 +33,8 @@ struct ParamBinding {
 struct InstrumentDecl {
   std::string alias, path, definition;
   bool gated = false;
-  std::string freq, gate, out;  // server control names, empty when unbound
+  bool persistent = false;  // gated, and one node per walker is kept and retuned
+  std::string freq, gate, out, length;  // server control names, empty when unbound
   uint32_t outValue = 0;
   std::vector<ParamBinding> params;
   int findParam(int32_t name) const;
@@ -58,7 +59,7 @@ struct OperandTuple {
 // Records the order of lines and comments so the canonical writer can keep both.
 enum class LineKind : uint8_t {
   Comment, Header, Size, Origin, Root, Bpm, Ppqn, Seed, BoundaryLine, CollisionLine, Walker, Barrier,
-  Instrument, BindFreq, BindGate, BindOut, BindParam, InstrumentEnd, GridOpen, Row, GridClose, Let
+  Instrument, BindFreq, BindGate, BindOut, BindParam, InstrumentEnd, GridOpen, Row, GridClose, Let, BindLength
 };
 struct LayoutLine {
   LineKind kind{};

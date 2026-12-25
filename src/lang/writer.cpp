@@ -105,10 +105,11 @@ std::string formatProgram(const Program& p, const Grid& grid, TupleLookup lookup
       case LineKind::Instrument: {
         const auto& i = p.instruments[line.index];
         text = "instrument " + i.alias + " " + quoted(i.path) + " " + quoted(i.definition) +
-               (i.gated ? " gated {" : " oneshot {");
+               (i.persistent ? " persistent {" : i.gated ? " gated {" : " oneshot {");
         break;
       }
       case LineKind::BindFreq: text = "  freq " + p.instruments[line.index].freq; break;
+      case LineKind::BindLength: text = "  length " + p.instruments[line.index].length; break;
       case LineKind::BindGate: text = "  gate " + p.instruments[line.index].gate; break;
       case LineKind::BindOut:
         text = "  out " + p.instruments[line.index].out + " " + std::to_string(p.instruments[line.index].outValue);

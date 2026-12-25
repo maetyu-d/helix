@@ -198,7 +198,7 @@ int runLive(const Options& o, ProgramPtr program) {
   live.report = [](const Diagnostic& d) { std::cerr << describe(d) << "\n"; };
   const sc::LiveResult r = sc::playLive(std::move(program), live);
   std::cout << "{\"schema\":1,\"kind\":\"live-summary\",\"server\":" << jsonString(r.serverVersion) << ",\"started\":\"" << r.started
-            << "\",\"late\":\"" << r.late << "\",\"reason\":" << jsonString(r.reason) << "}\n";
+            << "\",\"ended\":\"" << r.ended << "\",\"late\":\"" << r.late << "\",\"reason\":" << jsonString(r.reason) << "}\n";
   if (!r.transportOk) return kTransport;
   return r.runtimeOk ? kOk : kRuntime;
 }

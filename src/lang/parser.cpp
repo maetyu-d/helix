@@ -578,7 +578,7 @@ class Compiler {
     const size_t index = p.instruments.size();
     record(LineKind::Instrument, open, index);
     guarded([&] {
-      arity(open, w, 6, 6, "instrument ALIAS \"PATH\" \"NAME\" gated|oneshot {");
+      arity(open, w, 6, 6, "instrument ALIAS \"PATH\" \"NAME\" gated|oneshot|persistent {");
       d.alias = identifier(open, w[1], "an instrument alias");
       for (const auto& other : p.instruments)
         if (other.alias == d.alias) open.fail(Code::DUPLICATE, "duplicate instrument '" + d.alias + "'", w[1].at, w[1].text.size());
@@ -588,7 +588,8 @@ class Compiler {
       if (d.path.empty() || d.definition.empty() || d.definition.size() > 255) open.fail(Code::OUT_OF_RANGE, "instrument path and name must not be empty, names hold at most 255 bytes", w[2].at, w[2].text.size());
       if (d.path.front() == '/' || d.path.front() == '\\' || (d.path.size() > 1 && d.path[1] == ':')) open.fail(Code::OUT_OF_RANGE, "instrument path must be relative to the document", w[2].at, w[2].text.size());
       if (w[4].text == "gated") d.gated = true;
-      else if (w[4].text != "oneshot") open.fail(Code::UNKNOWN_NAME, "lifecycle must be gated or oneshot", w[4].at, w[4].text.size());
+      else if (w[4].text == "persistent") d.gated = d.persistent = true;
+      else if (w[4].text != "oneshot") open.fail(Code::UNKNOWN_NAME, "lifecycle must be gated, oneshot or persistent", w[4].at, w[4].text.size());
       valid = true;
     });
     Line line;
@@ -607,14 +608,15 @@ class Compiler {
     if (!closed) fatal(Code::SYNTAX, "unterminated instrument block");
     if (!valid) return;
     if (d.freq.empty()) open.fail(Code::MISSING, "instrument needs one freq binding", 0, open.text.size());
-    if (d.gated == d.gate.empty()) open.fail(Code::MISSING, d.gated ? "gated instrument needs a gate binding" : "oneshot instrument cannot bind gate", 0, open.text.size());
+    if (d.gated == d.gate.empty()) open.fail(Code::MISSING, d.gated ? "gated and persistent instruments need a gate binding" : "oneshot instrument cannot bind gate", 0, open.text.size());
+    if (!d.gated && !d.length.empty()) open.fail(Code::MISSING, "oneshot instrument cannot bind length", 0, open.text.size());
     p.instruments.push_back(std::move(d));
   }
 
   void binding(const Line& line, const std::vector<Word>& w, InstrumentDecl& d, size_t index) {
     const auto claim = [&](const Word& word) {
       std::string control = identifier(line, word, "a server control name");
-      bool used = control == d.freq || control == d.gate || control == d.out;
+      bool used = control == d.freq || control == d.gate || control == d.out || control == d.length;
       for (const auto& b : d.params) used = used || b.control == control;
       if (used) line.fail(Code::DUPLICATE, "server control '" + control + "' is bound twice", word.at, word.text.size());
       return control;
@@ -633,6 +635,11 @@ class Compiler {
       once(d.gate);
       d.gate = claim(w[1]);
       record(LineKind::BindGate, line, index);
+    } else if (key == "length") {
+      arity(line, w, 2, 2, "length CONTROL");
+      once(d.length);
+      d.length = claim(w[1]);
+      record(LineKind::BindLength, line, index);
     } else if (key == "out") {
       arity(line, w, 3, 3, "out CONTROL BUS");
       once(d.out);

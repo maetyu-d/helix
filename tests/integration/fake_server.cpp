@@ -40,6 +40,93 @@ TEST(sc, handshake_and_first_note) {
   CHECK(r.world.nodes.contains(777) && r.world.nodes.contains(1));
   CHECK(r.world.sent.back().messages[0] == (OscMessage{"/notify", {int32_t{0}}}));
 }
+TEST(sc, definitions_go_as_bytes_and_large_ones_by_path) {
+  Rig r(kLoop);
+  REQUIRE(r.attach());
+  CHECK_EQ(r.world.count("/d_recv"), 2);
+  CHECK_EQ(r.world.count("/d_load"), 0);
+  for (const auto& s : r.world.sent)
+    for (const auto& m : s.messages)
+      if (m.address == "/d_recv") {
+        REQUIRE(m.args.size() == 1 && m.args[0].index() == 3);
+        const Bytes& b = std::get<Bytes>(m.args[0]);
+        CHECK(b == synthDef("glass", {"freq", "gate", "out", "amp", "pan"}) || b == synthDef("ping", {"freq", "amp"}));
+      }
+  // A file that would not fit one safe datagram is loaded by its absolute path.
+  std::vector<std::string> many;
+  for (int i = 0; i < 900; ++i) many.push_back("c" + std::to_string(i));
+  const Bytes big = synthDef("big", many);
+  CHECK(big.size() > kMaxDefinitionDatagram);
+  Rig::write(r.directory / "defs/big.scsyndef", big);
+  Rig large(source("instrument big \"defs/big.scsyndef\" \"big\" oneshot {\n  freq c0\n}\nwalker A 0 0 E FREE big", "PLAY(96) @"));
+  REQUIRE(large.attach());
+  CHECK_EQ(large.world.count("/d_recv"), 0);
+  REQUIRE(large.world.count("/d_load") == 1);
+  for (const auto& s : large.world.sent)
+    for (const auto& m : s.messages)
+      if (m.address == "/d_load") CHECK(m.string(0) == (large.directory / "defs/big.scsyndef").string());
+}
+TEST(sc, length_binding_sends_seconds_when_known) {
+  const std::string timed = "instrument t \"defs/glass.scsyndef\" \"glass\" gated {\n  freq freq\n  gate gate\n  length pan\n}\n";
+  const auto lengths = [](Rig& r) {
+    std::vector<float> out;
+    for (const auto& s : r.world.sent)
+      for (const auto& m : s.messages)
+        if (m.address == "/s_new")
+          for (size_t k = 4; k + 1 < m.args.size(); k += 2)
+            if (m.string(k) == "pan") out.push_back(std::get<float>(m.args[k + 1]));
+    return out;
+  };
+  Rig r(source(timed + "walker A 0 0 E FREE t", "PLAY(192) HOLD WAIT(96) RELEASE @"));  // 192 ticks are 100 ms
+  REQUIRE(r.attach());
+  REQUIRE(r.player.play());
+  r.run(600);
+  CHECK(lengths(r) == (std::vector<float>{0.1f, -1.0f}));
+  CHECK_EQ(r.world.count("/n_set"), 2);  // the releases are still sent
+  // A note restarted after a pause has lost part of its length, so it is left to the release.
+  Rig again(source(timed + "walker A 0 0 E FREE t", "PLAY(1920) @"));
+  REQUIRE(again.attach());
+  REQUIRE(again.player.play());
+  again.run(100 + 300);
+  again.player.pause();
+  REQUIRE(again.player.play());
+  again.run(200);
+  CHECK(lengths(again) == (std::vector<float>{1.0f, -1.0f}));
+}
+TEST(sc, persistent_instrument_keeps_one_node_per_walker) {
+  const std::string kept = "instrument k \"defs/glass.scsyndef\" \"glass\" persistent {\n  freq freq\n  gate gate\n  out out 0\n  param amplitude amp 0.0 1.0 65535\n}\n";
+  PlayerOptions options;
+  options.client.watchdog = 400 * kMs;
+  Rig r(source(kept + "walker A 0 0 E FREE k\nwalker B 0 1 E FREE k", "PLAY(96) FIFTH(1) PLAY(96) WAIT(1920) FIFTH(1) PLAY(96) @\nPLAY(96) @ . . . . ."), options);
+  r.world.b.endNodes = false;  // a persistent definition does not free itself at gate 0
+  REQUIRE(r.attach());
+  REQUIRE(r.player.play());
+  r.run(100 + 180);
+  CHECK_EQ(r.world.count("/s_new"), 2);  // one node each
+  CHECK_EQ(r.world.synths().size(), 2u);
+  CHECK_EQ(r.player.client()->started(), 3u);
+  const int32_t a = (3 << 26) | 1001;
+  std::vector<float> tuned, gates;
+  for (const auto& [t, m] : r.world.executed)
+    if (m.address == "/n_set" && m.integer(0) == a)
+      for (size_t k = 1; k + 1 < m.args.size(); k += 2) {
+        if (m.string(k) == "freq") tuned.push_back(std::get<float>(m.args[k + 1]));
+        if (m.string(k) == "gate") gates.push_back(std::get<float>(m.args[k + 1]));
+        CHECK(m.string(k) != "out");
+      }
+  CHECK(tuned == (std::vector<float>{660.0f}));
+  CHECK(gates == (std::vector<float>{0.0f, 1.0f, 0.0f}));
+  CHECK_NEAR(r.world.nodes.at(a).controls.at("amp"), 1.0, 1e-6);
+  // Silent for longer than the watchdog: retired without a warning, and made again when needed.
+  r.run(800);
+  CHECK(r.world.synths().empty());
+  CHECK(!r.reported(Code::OVERDUE));
+  r.run(400);
+  CHECK_EQ(r.world.count("/s_new"), 3);
+  r.run(700);
+  CHECK(r.player.state() == Player::State::Finished);
+  CHECK(r.world.synths().empty());
+}
 TEST(sc, T02_release_precedes_start_in_one_bundle) {
   Rig r(kLoop);
   REQUIRE(r.attach());

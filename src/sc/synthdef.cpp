@@ -120,6 +120,7 @@ std::vector<Diagnostic> checkAssets(const Program& program, const std::filesyste
     std::vector<std::string> controls{i.freq};
     if (!i.gate.empty()) controls.push_back(i.gate);
     if (!i.out.empty()) controls.push_back(i.out);
+    if (!i.length.empty()) controls.push_back(i.length);
     for (const auto& p : i.params) controls.push_back(p.control);
     for (const auto& c : controls)
       if (std::find(def->controls.begin(), def->controls.end(), c) == def->controls.end())

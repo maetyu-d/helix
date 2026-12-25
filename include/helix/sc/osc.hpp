@@ -27,6 +27,7 @@ struct OscPacket {
 
 inline constexpr size_t kMaxDatagram = 60 * 1024;
 inline constexpr uint64_t kImmediately = 1;
+inline constexpr size_t kMaxDefinitionDatagram = 8192;  // /d_recv above this goes by path instead
 
 Bytes encodeMessage(const OscMessage& m);
 Bytes encodeBundle(uint64_t timeTag, const std::vector<OscMessage>& messages);

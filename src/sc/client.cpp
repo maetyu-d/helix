@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "helix/tempo.hpp"
+
 namespace helix::sc {
 
 void Client::problem(Code code, Severity severity, std::string message) {
@@ -87,14 +89,18 @@ bool Client::sync() {
   return await([&](const OscMessage& m) { return m.address == "/synced" && m.integer(0) == token ? 1 : 0; }, "/sync");
 }
 
-bool Client::loadDefinition(const std::string& path) {
-  if (!send({"/d_load", {path}})) return false;
+bool Client::loadDefinition(const std::string& path, const Bytes& bytes) {
+  // Some systems refuse loopback datagrams above 9216 bytes, so larger files go by path.
+  OscMessage load{"/d_recv", {bytes}};
+  if (bytes.empty() || encodeMessage(load).size() > kMaxDefinitionDatagram) load = {"/d_load", {path}};
+  const std::string command = load.address;
+  if (!send(load)) return false;
   std::string failure;
   const bool ok = await([&](const OscMessage& m) {
-    if (m.string(0) != "/d_load") return 0;
+    if (m.string(0) != command) return 0;
     if (m.address == "/fail") { failure = m.string(1).value_or("unknown reason"); return -1; }
     return m.address == "/done" ? 1 : 0;
-  }, "/d_load");
+  }, command.c_str());
   if (!failure.empty()) problem(Code::TRANSPORT, Severity::Error, "the server could not load " + path + ": " + failure);
   return ok;
 }
@@ -137,6 +143,7 @@ void Client::closeGroup() {
   group_ = 0;
   nodes_.clear();
   voices_.clear();
+  kept_.clear();
   stolen_ = 0;
 }
 
@@ -152,6 +159,7 @@ void Client::handle(const OscMessage& m) {
     const auto it = m.integer(0) ? nodes_.find(*m.integer(0)) : nodes_.end();
     if (it == nodes_.end()) return;  // foreign or from an earlier generation
     if (it->second.freed) --stolen_;
+    ++ended_;
     const auto voice = voices_.find(it->second.voice);
     if (voice != voices_.end() && voice->second == it->first) voices_.erase(voice);
     nodes_.erase(it);
@@ -197,16 +205,28 @@ bool Client::submit(const Program& program, const std::vector<Event>& events, ui
         if (e.suppressed) break;
         const auto hz = frequency(e.root, e.fifths, e.octaves);
         if (!hz) break;
-        while (voiceCount() >= options_.maxVoices) steal(out);
         const InstrumentDecl& i = program.instruments[static_cast<size_t>(e.instrument)];
-        const int32_t id = allocate();
+        // A persistent instrument keeps one node per walker and retunes it.
+        const auto kept = i.persistent ? kept_.find({e.walker, e.instrument}) : kept_.end();
+        const auto alive = kept == kept_.end() ? nodes_.end() : nodes_.find(kept->second);
+        const bool reuse = alive != nodes_.end() && !alive->second.freed;
+        while (!reuse && voiceCount() >= options_.maxVoices) steal(out);
+        const int32_t id = reuse ? alive->first : allocate();
         if (id < 0) {
           problem(Code::TRANSPORT, Severity::Error, "node IDs are exhausted, reconnect to continue");
           return false;
         }
-        OscMessage m{"/s_new", {i.definition, id, int32_t{1}, group_, i.freq, static_cast<float>(*hz)}};
+        OscMessage m = reuse ? OscMessage{"/n_set", {id, i.freq, static_cast<float>(*hz)}}
+                             : OscMessage{"/s_new", {i.definition, id, int32_t{1}, group_, i.freq, static_cast<float>(*hz)}};
         if (i.gated) { m.args.emplace_back(i.gate); m.args.emplace_back(1.0f); }
-        if (!i.out.empty()) { m.args.emplace_back(i.out); m.args.emplace_back(static_cast<int32_t>(i.outValue)); }
+        if (!i.length.empty()) {
+          // Seconds until the release, so the definition can time it to the sample. -1 when unknown.
+          const auto from = tickToNanoseconds(e.tick, program.milliBpm, program.ppqn);
+          const auto to = e.length == 0 ? std::nullopt : tickToNanoseconds(e.tick + e.length, program.milliBpm, program.ppqn);
+          m.args.emplace_back(i.length);
+          m.args.emplace_back(from && to ? static_cast<float>(static_cast<double>(*to - *from) / 1e9) : -1.0f);
+        }
+        if (!reuse && !i.out.empty()) { m.args.emplace_back(i.out); m.args.emplace_back(static_cast<int32_t>(i.outValue)); }
         for (const auto& [name, q] : e.controls)
           for (const ParamBinding& p : i.params)
             if (p.logical == name) {
@@ -214,7 +234,20 @@ bool Client::submit(const Program& program, const std::vector<Event>& events, ui
               m.args.emplace_back(static_cast<float>(p.minimum + (p.maximum - p.minimum) * q / 65535.0));
             }
         out.push_back(std::move(m));
+        ++started_;
+        if (reuse) {
+          Node& n = alive->second;
+          voices_.erase(n.voice);  // an older note on this node can no longer release it
+          n.voice = e.voice;
+          n.releasing = false;
+          n.onset = target;
+          n.deadline = 0;
+          voices_[e.voice] = id;
+          break;
+        }
         Node n;
+        n.persistent = i.persistent;
+        if (i.persistent) kept_[{e.walker, e.instrument}] = id;
         n.voice = e.voice;
         n.walker = e.walker;
         n.instrument = e.instrument;
@@ -223,7 +256,6 @@ bool Client::submit(const Program& program, const std::vector<Event>& events, ui
         n.deadline = i.gated ? 0 : target + options_.watchdog;
         nodes_.emplace(id, n);
         voices_[e.voice] = id;
-        ++started_;
         break;
       }
       case EventOp::Release: {
@@ -284,7 +316,8 @@ bool Client::service() {
   for (const auto& [id, n] : nodes_)
     if (!n.freed && n.deadline != 0 && now >= n.deadline) ids.push_back(id);
   for (int32_t id : ids) {
-    problem(Code::OVERDUE, Severity::Warning, "voice " + std::to_string(nodes_.at(id).voice) + " did not end by itself and was freed");
+    // A persistent node that has been silent this long is simply retired.
+    if (!nodes_.at(id).persistent) problem(Code::OVERDUE, Severity::Warning, "voice " + std::to_string(nodes_.at(id).voice) + " did not end by itself and was freed");
     forceFree(id, overdue);
   }
   if (!overdue.empty()) transport_.send(encodeBundle(kImmediately, overdue));

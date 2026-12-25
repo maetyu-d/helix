@@ -94,7 +94,7 @@ struct LiveOptions {
 };
 struct LiveResult {
   bool transportOk = false, runtimeOk = false;
-  uint64_t started = 0, late = 0;
+  uint64_t started = 0, ended = 0, late = 0;  // ended counts nodes that finished by themselves
   std::string serverVersion, reason;
 };
 LiveResult playLive(ProgramPtr program, const LiveOptions& options);

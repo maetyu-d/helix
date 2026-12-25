@@ -647,6 +647,7 @@ void Execution::startVoice(bool hold) {
   std::tie(e.fifths, e.octaves) = m.pitch(w);
   e.root = p.root;
   e.held = hold;
+  if (!hold && i.gated && w.wake > m.s_.tick) e.length = w.wake - m.s_.tick;
   const auto& bank = w.banks[static_cast<size_t>(w.instrument)];
   for (size_t k = 0; k < i.params.size(); ++k) e.controls.emplace_back(i.params[k].logical, bank[k]);
   std::sort(e.controls.begin(), e.controls.end());

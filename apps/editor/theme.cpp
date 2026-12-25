@@ -68,7 +68,7 @@ class Highlighter : public QSyntaxHighlighter {
  protected:
   void highlightBlock(const QString& text) override {
     static const QStringList words = {"helix", "size", "origin", "root", "bpm", "ppqn", "seed", "boundary", "collision", "barrier",
-                                      "walker", "let", "instrument", "grid", "freq", "gate", "out", "param"};
+                                      "walker", "let", "instrument", "grid", "freq", "gate", "out", "param", "length"};
     QTextCharFormat keyword, comment, string;
     keyword.setForeground(QColor(29, 78, 216));
     keyword.setFontWeight(QFont::DemiBold);

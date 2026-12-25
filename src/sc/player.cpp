@@ -1,6 +1,8 @@
 #include "helix/sc/player.hpp"
 
 #include <algorithm>
+#include <fstream>
+#include <iterator>
 #include <set>
 
 #include "helix/sc/synthdef.hpp"
@@ -26,7 +28,10 @@ bool Player::attach(std::unique_ptr<Transport> transport, const std::filesystem:
   for (const InstrumentDecl& i : machine_.program().instruments) {
     const auto text = assetPath(i, directory).u8string();
     const std::string path(text.begin(), text.end());
-    if (ok && loaded.insert(path).second) ok = client_->loadDefinition(path);
+    if (!ok || !loaded.insert(path).second) continue;
+    std::ifstream file(assetPath(i, directory), std::ios::binary);
+    const Bytes bytes{std::istreambuf_iterator<char>(file), {}};
+    ok = client_->loadDefinition(path, bytes);
   }
   ok = ok && client_->sync() && client_->openGroup();
   if (!ok) {
@@ -78,7 +83,10 @@ bool Player::play() {
   if (client_ && !open_.empty()) {
     // Voices that were open at the pause start again, so their envelopes restart.
     std::vector<Event> again;
-    for (const auto& entry : open_) again.push_back(entry.second);
+    for (const auto& entry : open_) {
+      again.push_back(entry.second);
+      again.back().length = 0;  // part of the note has passed, the release message ends it
+    }
     if (!client_->submit(machine_.program(), again, unixToOscTime(epochSystem_), epochSteady_)) return false;
     lastTarget_ = epochSteady_;
   }
@@ -323,6 +331,7 @@ LiveResult playLive(ProgramPtr program, const LiveOptions& options) {
     clock.wait(5'000'000);
   }
   result.started = player.client()->started();
+  result.ended = player.client()->ended();
   result.late = player.late();
   result.transportOk = player.attached();
   if (!result.transportOk) result.reason = "disconnected";

@@ -447,6 +447,14 @@ TEST(source, instrument_rules) {
     return "helix 0.1\nsize 1 1\nwalker A 0 0 E FREE\ninstrument i \"p\" \"n\" " + life + " {\n" + body + "}\ngrid {\n.\n}\n";
   };
   build(inst("oneshot", "freq f\n"));
+  build(inst("persistent", "freq f\ngate g\nlength l\n"));
+  build(inst("gated", "freq f\ngate g\nlength l\n"));
+  CHECK(formatProgram(*build(inst("persistent", " length l\ngate g\n freq f\n"))).find("persistent {\n  length l\n  gate g\n  freq f\n}") != std::string::npos);
+  CHECK_EQ(compileError(inst("persistent", "freq f\n")), Code::MISSING);
+  CHECK_EQ(compileError(inst("oneshot", "freq f\nlength l\n")), Code::MISSING);
+  CHECK_EQ(compileError(inst("gated", "freq f\ngate g\nlength g\n")), Code::DUPLICATE);
+  CHECK_EQ(compileError(inst("gated", "freq f\ngate g\nlength a\nlength b\n")), Code::DUPLICATE);
+  CHECK_EQ(compileError(inst("sustained", "freq f\n")), Code::UNKNOWN_NAME);
   CHECK_EQ(compileError(inst("oneshot", "")), Code::MISSING);
   CHECK_EQ(compileError(inst("gated", "freq f\n")), Code::MISSING);
   CHECK_EQ(compileError(inst("oneshot", "freq f\ngate g\n")), Code::MISSING);

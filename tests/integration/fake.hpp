@@ -71,6 +71,9 @@ struct World {
     } else if (m.address == "/d_load") {
       if (b.failLoad) reply({"/fail", {std::string("/d_load"), std::string("file not found")}});
       else reply({"/done", {std::string("/d_load")}});
+    } else if (m.address == "/d_recv") {
+      if (b.failLoad) reply({"/fail", {std::string("/d_recv"), std::string("bad file")}});
+      else reply({"/done", {std::string("/d_recv")}});
     } else if (m.address == "/g_new") {
       if (b.failGroup || nodes.contains(i(0))) reply({"/fail", {std::string("/g_new"), std::string("duplicate node ID")}});
       else nodes[i(0)] = {i(2), "group", {}, clock.now};
