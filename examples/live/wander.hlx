@@ -2,7 +2,7 @@ helix 0.1
 // Two voices wander in stacked fifths. One keeps a slow pulse, the other picks its own lengths.
 // Uses beat, rand, min, max and abs. Runs until stopped.
 size 8 2
-root 110.0
+root 220.0
 bpm 96
 seed 11
 instrument sine "helix_live_test.scsyndef" "helix_live_test" gated {
