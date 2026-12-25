@@ -56,6 +56,7 @@ int32_t Execution::name(ExprName n) {
     case ExprName::Hue: return hueOf(read(here()).colour);
     case ExprName::Light: return lightOf(read(here()).colour);
     case ExprName::Value: return read(here()).value;
+    case ExprName::Beat: return low32(p.ppqn);
     default: break;
   }
   const RegionInfo r = region(here());

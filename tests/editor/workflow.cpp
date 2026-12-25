@@ -15,6 +15,8 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QCompleter>
+#include <QToolButton>
 #include <QtTest/QTest>
 #include <atomic>
 #include <deque>
@@ -59,11 +61,24 @@ struct Rig {
   }
   template <class T> T* get(const char* name) { T* t = w.findChild<T*>(QLatin1String(name)); REQUIRE(t != nullptr); return t; }
   QString label(const char* name) { return get<QLabel>(name)->text(); }
+  // The offscreen platform does not reactivate the window after the completion list closes.
+  void settle() {
+    QCoreApplication::processEvents();
+    if (w.isActiveWindow() || QApplication::activePopupWidget() != nullptr) return;
+    w.activateWindow();
+    static_cast<void>(QTest::qWaitForWindowActive(&w, 2000));
+  }
   void key(Qt::Key k, Qt::KeyboardModifiers m = Qt::NoModifier) {
+    settle();
     QWidget* f = QApplication::focusWidget();
     QTest::keyClick(f != nullptr ? f : &w, k, m);
+    settle();
   }
-  void type(const char* s) { QTest::keyClicks(QApplication::focusWidget(), QLatin1String(s)); }
+  void type(const char* s) {
+    settle();
+    QTest::keyClicks(QApplication::focusWidget(), QLatin1String(s));
+    settle();
+  }
   template <class F> bool until(F f, int ms = 4000) { return QTest::qWaitFor([&] { return f(); }, ms); }
   MachineState machine() { return *w.engine().state().machine; }
   uint64_t steps() { return w.engine().state().machine->totals.instructions; }
@@ -156,6 +171,85 @@ TEST(editor, keyboard_edit_and_undo) {
   r.key(Qt::Key_Return);
   CHECK_EQ(r.cell(1, 0), QStringLiteral("."));
   CHECK(!r.label("notice").isEmpty());
+  // The text stays in place to be corrected.
+  CHECK(r.get<QLineEdit>("instruction")->hasFocus());
+  r.type("1)");
+  r.key(Qt::Key_Return);
+  CHECK_EQ(r.cell(1, 0), QStringLiteral("WAIT(1+1)"));
+  CHECK(r.w.canvas().hasFocus());
+}
+
+TEST(editor, entering_a_row_of_cells) {
+  Rig r(grid("size 3 2\nwalker A 0 0 E FREE\n", "  . . .\n  . . .\n"));
+  r.key(Qt::Key_F2);
+  for (const char* s : {"PLAY(beat/2)", "FIFTH(rand(3))", "7", "8"}) {
+    r.type(s);
+    r.key(Qt::Key_Return, Qt::ControlModifier);
+  }
+  CHECK_EQ(r.cell(0, 0) + r.cell(1, 0) + r.cell(2, 0) + r.cell(0, 1), QStringLiteral("PLAY(beat/2)FIFTH(rand(3))78"));
+  CHECK(r.w.canvas().cursorCell() == QPoint(1, 1));
+  CHECK(r.get<QLineEdit>("instruction")->hasFocus());
+}
+
+TEST(editor, typing_explains_and_completes) {
+  Rig r(grid("size 2 1\nwalker A 0 0 E FREE\n", "  . .\n"));
+  r.key(Qt::Key_F2);
+  r.type("fif");
+  auto* field = r.get<QLineEdit>("instruction");
+  CHECK_EQ(field->completer()->completionCount(), 1);
+  CHECK_EQ(field->completer()->currentCompletion(), QStringLiteral("FIFTH(1)"));
+  field->clear();
+  r.type("COPY(1,");
+  CHECK(r.label("meaning").startsWith(QStringLiteral("COPY(x,y,w,h,X,Y): ")));
+  QTest::qWait(60);  // state updates leave it alone
+  CHECK(r.label("meaning").startsWith(QStringLiteral("COPY(")));
+}
+
+TEST(editor, reference_panel) {
+  Rig r(grid("size 2 1\nwalker A 0 0 E FREE\n", "  WAIT(2) .\n"));
+  auto* guide = r.get<QTableWidget>("guide");
+  CHECK(guide->rowCount() > 130);
+  r.get<QLineEdit>("search")->setText("random whole");
+  REQUIRE(guide->rowCount() == 1);
+  Q_EMIT guide->itemActivated(guide->item(0, 0));
+  auto* field = r.get<QLineEdit>("instruction");
+  CHECK(field->hasFocus());
+  CHECK_EQ(field->text(), QStringLiteral("WAIT(2rand()"));
+  r.get<QLineEdit>("search")->setText("octaves");
+  Q_EMIT guide->itemActivated(guide->item(0, 0));
+  r.key(Qt::Key_Return);
+  CHECK_EQ(r.cell(0, 0), QStringLiteral("OCT(1)"));
+}
+
+TEST(editor, long_calls_wrap_at_separators) {
+  CHECK_EQ(wrapCall("(position,16384)", 11).join('|'), QStringLiteral("(position,|16384)"));
+  CHECK_EQ(wrapCall("(beat)", 6).join('|'), QStringLiteral("(beat)"));
+  CHECK_EQ(wrapCall("(abcdefghij)", 5).join('|').remove('|'), QStringLiteral("(abcdefghij)"));
+  for (const QString& line : wrapCall("(max(beat/4,rand(3)*beat/2))", 9)) CHECK(line.size() <= 9);
+}
+
+TEST(editor, small_grids_fill_the_window) {
+  Rig r(grid("size 4 1\nwalker A 0 0 E FREE\n", "  . . . .\n"));
+  CHECK(r.w.canvas().cellSize() >= 96);
+  r.key(Qt::Key_Minus);
+  const int chosen = r.w.canvas().cellSize();
+  r.w.resize(1000, 600);
+  QTest::qWait(30);
+  CHECK_EQ(r.w.canvas().cellSize(), chosen);  // a chosen zoom is kept
+  r.key(Qt::Key_0);
+  CHECK(r.w.canvas().cellSize() > chosen);
+}
+
+TEST(editor, transport_buttons) {
+  Rig r(grid("size 2 1\nwalker A 0 0 E FREE\n", "  WAIT(beat) .\n"));
+  auto* play = r.get<QToolButton>("play");
+  CHECK_EQ(play->text(), QStringLiteral("Play"));
+  play->click();
+  CHECK(r.until([&] { return play->text() == QStringLiteral("Pause"); }));
+  CHECK(r.w.canvas().hasFocus());
+  play->click();
+  CHECK(r.until([&] { return play->text() == QStringLiteral("Play"); }));
+  CHECK(r.label("ticks").startsWith(QStringLiteral("beat 1.")));
 }
 
 TEST(editor, colour_entry) {
@@ -445,7 +539,7 @@ TEST(editor, every_action_is_in_a_menu) {
   for (QAction* m : r.w.menuBar()->actions())
     for (QAction* a : m->menu()->actions()) names << a->text().remove(QLatin1Char('&'));
   const QString all = names.join(QLatin1Char('\n'));
-  for (const char* key : {"(Space)", "(Return)", "(Shift+Return)", "(=)", "(-)", "(Q)", "(E)", "(Tab)", "(H)", "(R)", "(N)", "(F2)", "(Delete)"})
+  for (const char* key : {"(Space)", "(Return)", "(Shift+Return)", "(=)", "(-)", "(0)", "(Q)", "(E)", "(Tab)", "(H)", "(R)", "(N)", "(F2)", "(Delete)"})
     CHECK(all.contains(QLatin1String(key)));
 }
 

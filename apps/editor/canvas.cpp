@@ -23,6 +23,25 @@ QFont fixedFont() {
   return f;
 }
 
+const QString kSeparators = QStringLiteral(",(+-*/%<>=&|?:");
+
+// Breaks after commas, brackets and operators, and inside a word only when it fits no line.
+QStringList wrapCall(const QString& text, qsizetype columns) {
+  QStringList lines;
+  qsizetype from = 0;
+  while (from < text.size()) {
+    qsizetype to = std::min(text.size(), from + columns);
+    if (to < text.size()) {
+      qsizetype at = to;
+      while (at > from + 1 && !kSeparators.contains(text[at - 1])) --at;
+      if (at > from + 1) to = at;
+    }
+    lines << text.mid(from, to - from);
+    from = to;
+  }
+  return lines;
+}
+
 QColor paletteColour(uint8_t c) {
   if (c == kWhite) return Qt::white;
   if (c == kBlack) return Qt::black;
@@ -123,6 +142,7 @@ void Canvas::zoom(int steps) {
   const double fx = (horizontalScrollBar()->value() + viewport()->width() / 2.0) / cell_;
   const double fy = (verticalScrollBar()->value() + viewport()->height() / 2.0) / cell_;
   cell_ = sizes[at];
+  fitted_ = false;
   updateRange();
   horizontalScrollBar()->setValue(static_cast<int>(fx * cell_ - viewport()->width() / 2.0));
   verticalScrollBar()->setValue(static_cast<int>(fy * cell_ - viewport()->height() / 2.0));
@@ -131,8 +151,9 @@ void Canvas::zoom(int steps) {
 
 void Canvas::fit() {
   cell_ = 40;
+  fitted_ = true;
   if (program_)
-    for (int size : {48, 56, 64, 80})
+    for (int size : {48, 56, 64, 80, 96, 112})
       if (program_->width * size < viewport()->width() && program_->height * size < viewport()->height()) cell_ = size;
   updateRange();
   viewport()->update();
@@ -176,7 +197,7 @@ QPoint Canvas::cellAt(QPoint p) const {
   return {(p.x() + horizontalScrollBar()->value()) / cell_, (p.y() + verticalScrollBar()->value()) / cell_};
 }
 
-void Canvas::resizeEvent(QResizeEvent*) { updateRange(); }
+void Canvas::resizeEvent(QResizeEvent*) { fitted_ ? fit() : updateRange(); }
 
 bool Canvas::focusNextPrevChild(bool next) { return next ? false : QAbstractScrollArea::focusNextPrevChild(false); }
 
@@ -231,7 +252,8 @@ void Canvas::paintPaths(QPainter& q, int s, int ox, int oy, double dpr) {
     if (p.from == p.to) continue;
     const bool mine = p.walker == walker_;
     const int width = std::max(1, static_cast<int>((mine && topology ? 2 : 1) * dpr));
-    q.setPen(QPen(mine ? QColor(0, 0, 0) : QColor(140, 140, 140), width));
+    // Outside Topology the trail is only a hint and must not strike through the labels.
+    q.setPen(QPen(topology ? (mine ? QColor(0, 0, 0) : QColor(140, 140, 140)) : (mine ? QColor(165, 165, 165) : QColor(215, 215, 215)), width));
     const int dx = p.to.x - p.from.x, dy = p.to.y - p.from.y;
     const QPointF a = centre(p.from), b = centre(p.to);
     if (std::abs(dx) <= 2 && std::abs(dy) <= 2) {
@@ -321,6 +343,42 @@ void Canvas::paintEvent(QPaintEvent*) {
       const QRect inner = r.adjusted(s / 12, 0, -s / 12, 0);
       const bool muted = (view_ == View::Memory && c.value == 0) || (c.opcode == 0 && view_ != View::Harmony && view_ != View::Memory && view_ != View::Activity);
       q.setFont(font);
+      if (!text.isEmpty()) {
+        const bool tight = metrics.horizontalAdvance(text) > inner.width();
+        const qsizetype bracket = text.indexOf(QLatin1Char('('));
+        if (tight && roomy && bracket > 0) {
+          // A call too long for one line is split at its bracket. Arguments stay on one line if
+          // they can, and otherwise wrap over up to three.
+          const QString head = text.left(bracket), arguments = text.mid(bracket);
+          QFont split = font;
+          const int least = std::max(static_cast<int>(8 * dpr), static_cast<int>(s * 0.10));
+          const auto lay = [&](int from, int to, qsizetype limit) {
+            QStringList lines;
+            for (int size = std::max(from, to); size >= to; --size) {
+              split.setPixelSize(size);
+              const auto columns = std::max<qsizetype>(2, static_cast<qsizetype>(inner.width() / QFontMetricsF(split).horizontalAdvance(QLatin1Char('0'))));
+              lines = wrapCall(arguments, columns);
+              const bool whole = std::all_of(lines.begin(), lines.end() - 1, [](const QString& l) { return kSeparators.contains(l.back()); });
+              if (head.size() <= columns && lines.size() <= limit && whole) return lines;
+              if (size > to) continue;
+              if (lines.size() > limit) {
+                lines = lines.mid(0, limit);
+                lines.last() = lines.last().left(columns - 1) + QChar(0x2026);
+              }
+            }
+            return lines;
+          };
+          QStringList lines = lay(static_cast<int>(s * 0.28), std::max(least, static_cast<int>(s * 0.14)), 1);
+          if (lines.last().endsWith(QChar(0x2026))) lines = lay(static_cast<int>(s * 0.17), least, 3);
+          const QFontMetrics m(split);
+          const QString shown = m.elidedText(head, Qt::ElideRight, inner.width()) + QLatin1Char('\n') + lines.join(QLatin1Char('\n'));
+          if (filled && qGray(back.rgb()) < 110) q.fillRect(m.boundingRect(inner, Qt::AlignCenter, shown).intersected(r), Qt::white);
+          q.setFont(split);
+          q.setPen(Qt::black);
+          q.drawText(inner, Qt::AlignCenter, shown);
+          text.clear();
+        }
+      }
       if (!text.isEmpty()) {
         const bool tight = metrics.horizontalAdvance(text) > inner.width();
         const QFontMetrics used = tight ? QFontMetrics(small) : metrics;

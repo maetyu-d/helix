@@ -284,3 +284,35 @@ TEST(vm, every_opcode_executes) {
     CHECK(!saw(m.drainDiagnostics(), Code::BAD_OPCODE));
   }
 }
+
+TEST(vm, random_draws_from_the_walker) {
+  // Same generator as `?`, one draw per call, none for an empty range or an untaken branch.
+  Machine m = machine("seed 1\nwalker A 0 0 E FREE", "{rand(100)} {rand(0)} {0?rand(9):4} {rand(-3)} {rand(100)} @\n");
+  while (m.stepInstruction()) {}
+  uint32_t s = seedFor(1, 1);
+  const auto first = static_cast<int32_t>(xorshift32(s) % 100), last = static_cast<int32_t>(xorshift32(s) % 100);
+  CHECK(m.walker(1)->stack == (std::vector<int32_t>{first, 0, 4, 0, last}));
+  CHECK_EQ(m.walker(1)->prng, s);
+  // Every value is reachable and in range.
+  Machine many = machine("seed 7\nwalker A 0 0 E FREE", "WAIT(1) {rand(5)}\n");
+  many.runUntil(500);
+  std::array<int, 5> seen{};
+  for (int32_t v : many.walker(1)->stack) { REQUIRE(v >= 0 && v < 5); ++seen[static_cast<size_t>(v)]; }
+  for (int n : seen) CHECK(n > 50);
+}
+
+TEST(vm, debugger_never_draws) {
+  Machine m = machine("walker A 0 0 E FREE", "{rand(1000)} @\n");
+  const uint32_t before = m.walker(1)->prng;
+  const int32_t seen = m.evaluate(compileExpr("rand(1000)").result->code, *m.walker(1));
+  CHECK_EQ(m.walker(1)->prng, before);
+  m.stepInstruction();
+  CHECK_EQ(m.walker(1)->stack.back(), seen);
+}
+
+TEST(vm, beat_follows_ppqn) {
+  Machine m = machine("ppqn 480\nwalker A 0 0 E FREE", "{beat} {beat/4*3} WAIT(beat/2) @\n");
+  m.runUntil(240);
+  CHECK(m.walker(1)->stack == (std::vector<int32_t>{480, 360}));
+  CHECK_EQ(m.walker(1)->wake, uint64_t{240});
+}

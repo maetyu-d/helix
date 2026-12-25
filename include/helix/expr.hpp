@@ -14,12 +14,14 @@ enum class ExprOpCode : uint8_t {
   Negate, LogicalNot, BitNot,
   Add, Sub, Mul, Div, Rem, Shl, Shr, Lt, Le, Gt, Ge, Eq, Ne, And, Xor, Or,
   JumpIfZero,  // pops
-  Jump
+  Jump,
+  Min, Max, Abs, Random
 };
 
 enum class ExprName : uint8_t {
   Tick, EventCount, Executed, X, Y, Width, Height, Walker, Direction, Fifth, Octave, Hue, Light,
-  Value, Area, RegionWidth, RegionHeight, Edge, CentroidX, CentroidY, RegionVisits
+  Value, Area, RegionWidth, RegionHeight, Edge, CentroidX, CentroidY, RegionVisits,
+  Beat
 };
 enum class ExprCall : uint8_t { Cell, Hue, Light, Opcode, Visits };
 
@@ -42,6 +44,7 @@ struct ExprEnv {
   virtual int32_t reg(int32_t index) = 0;
   virtual int32_t call(ExprCall c, int32_t x, int32_t y) = 0;
   virtual void divideByZero() = 0;
+  virtual int32_t random(int32_t bound) = 0;  // 0 to bound-1, or 0 without a draw when bound < 1
 };
 
 struct ExprResult {

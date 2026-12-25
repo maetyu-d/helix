@@ -9,12 +9,12 @@ Revision 0.1.0, 25 December 2026. Apple M1, 8 cores, 16 GB, macOS 26.4, Apple cl
 | Release, clean copy, warnings as errors | 12 of 12 CTest suites passed |
 | Address and undefined-behaviour sanitisers, headless | 12 of 12 passed |
 | Release with editor | 13 of 13 passed |
-| Editor cases, address and undefined-behaviour sanitisers | 19 of 19 passed, each in its own process |
-| Editor cases, thread sanitiser | 19 of 19 passed, no races reported. The Qt kit itself is not instrumented |
+| Editor cases, address and undefined-behaviour sanitisers | 25 of 25 passed, each in its own process |
+| Editor cases, thread sanitiser | 25 of 25 passed, no races reported. The Qt kit itself is not instrumented |
 | `cmake --install` with editor | Installed app started with its own Qt, signature valid |
 | `cpack`, headless | Archive holds the CLI, docs and examples |
 
-The headless suites contain 136 cases. Every conformance case A01-D01 and T01-T04 has a test. All 100 opcodes execute.
+The headless suites contain 140 cases. Every conformance case A01-D01 and T01-T04 has a test. All 100 opcodes execute.
 
 Source, OSC, SynthDef and snapshot decoding get bounded random-input tests with fixed seeds. No coverage-guided fuzzer has been run. The reference traces were recorded by HELIX itself, so they detect changes but do not independently prove correctness.
 
@@ -58,7 +58,7 @@ All 64 walkers of this random program end in a fault by tick 723, so it is a loa
 - The live tests use two simple definitions, one gated and one one-shot.
 - Windows, Linux and Intel Macs are untested. The `vs2022` preset and Windows socket code have never been compiled. A GitHub Actions workflow for them is in `.github/workflows/build.yml` and has not run yet.
 - The editor's Connect dialog has no automated test.
-- Editor tests use Qt's offscreen platform. On native macOS only launching and drawing were checked, not keyboard use or VoiceOver.
+- Editor tests use Qt's offscreen platform. On native macOS launching, drawing, menus, clicks and typing in the instruction field were checked. The completion list, other keys and VoiceOver were not.
 - The macOS app has an ad hoc signature and is not notarised, so other Macs will block it at first.
 - The app has no icon and is not registered for `.hlx` files.
 - A long instruction is shortened in its cell. The Cell panel shows it in full.

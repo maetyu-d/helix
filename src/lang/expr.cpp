@@ -17,11 +17,14 @@ constexpr NameEntry kNames[] = {
     {"o", ExprName::Octave}, {"h", ExprName::Hue}, {"b", ExprName::Light}, {"v", ExprName::Value},
     {"a", ExprName::Area}, {"area", ExprName::Area}, {"width", ExprName::RegionWidth},
     {"height", ExprName::RegionHeight}, {"edge", ExprName::Edge}, {"cx", ExprName::CentroidX},
-    {"cy", ExprName::CentroidY}, {"visits", ExprName::RegionVisits}};
+    {"cy", ExprName::CentroidY}, {"visits", ExprName::RegionVisits}, {"beat", ExprName::Beat}};
 struct CallEntry { std::string_view text; ExprCall call; };
 constexpr CallEntry kCalls[] = {{"cell", ExprCall::Cell}, {"hue", ExprCall::Hue},
                                 {"light", ExprCall::Light}, {"op", ExprCall::Opcode},
                                 {"visits", ExprCall::Visits}};
+struct FunctionEntry { std::string_view text; ExprOpCode op; int arity; };
+constexpr FunctionEntry kFunctions[] = {{"min", ExprOpCode::Min, 2}, {"max", ExprOpCode::Max, 2},
+                                        {"abs", ExprOpCode::Abs, 1}, {"rand", ExprOpCode::Random, 1}};
 
 enum class Tok : uint8_t { End, Number, Ident, Punct };
 struct Token { Tok kind = Tok::End; std::string_view text; size_t at = 0; uint32_t value = 0; };
@@ -225,6 +228,28 @@ class Parser {
         f.prec = kPrimary;
         return f;
       }
+    for (const auto& entry : kFunctions)
+      if (entry.text == t.text) {
+        const std::string wrong = std::string(t.text) + (entry.arity == 1 ? " takes one argument" : " takes two arguments");
+        next();
+        Fragment f = expression(kTernary);
+        std::string text = std::string(t.text) + "(" + f.text;
+        check();
+        if (entry.arity == 2) {
+          if (!is(",")) fail(Code::ARITY, wrong);
+          next();
+          const Fragment second = expression(kTernary);
+          append(f.ops, second.ops);
+          text += "," + second.text;
+          check();
+        }
+        if (!is(")")) fail(Code::ARITY, wrong);
+        next();
+        emit(f.ops, entry.op);
+        f.text = text + ")";
+        f.prec = kPrimary;
+        return f;
+      }
     failAt(Code::UNKNOWN_NAME, "unknown function '" + std::string(t.text) + "'", t.at, t.text.size());
   }
 
@@ -351,7 +376,7 @@ bool verifyExpr(const ExprCode& code) {
     switch (op.op) {
       case ExprOpCode::Push: delta = 1; break;
       case ExprOpCode::Name:
-        if (op.arg < 0 || op.arg > static_cast<int32_t>(ExprName::RegionVisits)) return false;
+        if (op.arg < 0 || op.arg > static_cast<int32_t>(ExprName::Beat)) return false;
         delta = 1; break;
       case ExprOpCode::Register:
         if (op.arg < 0 || op.arg > 15) return false;
@@ -359,11 +384,12 @@ bool verifyExpr(const ExprCode& code) {
       case ExprOpCode::Call:
         if (op.arg < 0 || op.arg > static_cast<int32_t>(ExprCall::Visits)) return false;
         need = 2; delta = -1; break;
-      case ExprOpCode::Negate: case ExprOpCode::LogicalNot: case ExprOpCode::BitNot: need = 1; break;
+      case ExprOpCode::Negate: case ExprOpCode::LogicalNot: case ExprOpCode::BitNot:
+      case ExprOpCode::Abs: case ExprOpCode::Random: need = 1; break;
       case ExprOpCode::JumpIfZero: need = 1; delta = -1; break;
       case ExprOpCode::Jump: break;
       default:
-        if (op.op > ExprOpCode::Jump) return false;
+        if (op.op > ExprOpCode::Random) return false;
         need = 2; delta = -1; break;
     }
     if (d < need) return false;
@@ -388,6 +414,8 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
       case ExprOpCode::Negate: stack[top - 1] = wrapNeg(stack[top - 1]); continue;
       case ExprOpCode::LogicalNot: stack[top - 1] = stack[top - 1] == 0; continue;
       case ExprOpCode::BitNot: stack[top - 1] = low32(~word(stack[top - 1])); continue;
+      case ExprOpCode::Abs: if (stack[top - 1] < 0) stack[top - 1] = wrapNeg(stack[top - 1]); continue;
+      case ExprOpCode::Random: stack[top - 1] = env.random(stack[top - 1]); continue;
       case ExprOpCode::Jump: pc = static_cast<size_t>(op.arg) - 1; continue;
       case ExprOpCode::JumpIfZero:
         if (stack[--top] == 0) pc = static_cast<size_t>(op.arg) - 1;
@@ -415,6 +443,8 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
       case ExprOpCode::And: l = low32(word(l) & word(r)); break;
       case ExprOpCode::Xor: l = low32(word(l) ^ word(r)); break;
       case ExprOpCode::Or: l = low32(word(l) | word(r)); break;
+      case ExprOpCode::Min: l = l < r ? l : r; break;
+      case ExprOpCode::Max: l = l > r ? l : r; break;
       default: break;
     }
     if (zero) env.divideByZero();

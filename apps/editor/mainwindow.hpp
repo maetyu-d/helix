@@ -5,6 +5,7 @@
 #include "document.hpp"
 
 class QComboBox;
+class QToolButton;
 class QLabel;
 class QLineEdit;
 class QPlainTextEdit;
@@ -49,13 +50,17 @@ class MainWindow : public QMainWindow {
   void buildState();
   void buildBreakpoints();
   void buildMenus();
+  void buildReference();
+  void filterReference(const QString& filter);
+  void insertReference(int row);
   void loaded();
   void onCompiled(bool ok);
   void refresh();
   void refreshStrip();
   void refreshState();
   void refreshInspector();
-  void applyInspector();
+  bool applyInspector();
+  void commitCell(bool onward);
   void paint(uint8_t colour);
   void clearSelection();
   void rotateSelection(bool clockwise);
@@ -80,6 +85,9 @@ class MainWindow : public QMainWindow {
   QComboBox* kind_ = nullptr;
   QLineEdit *value_ = nullptr, *instruction_ = nullptr;
   QTableWidget *palette_ = nullptr, *walkers_ = nullptr, *breaks_ = nullptr;
+  QLineEdit* search_ = nullptr;
+  QTableWidget* guide_ = nullptr;
+  QToolButton *play_ = nullptr, *connect_ = nullptr;
   QPlainTextEdit *details_ = nullptr, *log_ = nullptr;
   QLabel *transport_ = nullptr, *ticks_ = nullptr, *active_ = nullptr, *server_ = nullptr, *faults_ = nullptr, *notice_ = nullptr;
 

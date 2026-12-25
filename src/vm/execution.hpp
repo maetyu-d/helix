@@ -31,6 +31,13 @@ struct Execution final : ExprEnv, ColourView, CellBudget {
   int32_t reg(int32_t index) override { return w.registers[static_cast<size_t>(index)]; }
   int32_t call(ExprCall c, int32_t x, int32_t y) override;
   void divideByZero() override { warn(Code::DIV_ZERO, "division by zero yields zero"); }
+  int32_t random(int32_t bound) override {
+    if (bound < 1) return 0;
+    if (!drawn) preview = w.prng;
+    drawn = true;
+    const uint32_t r = xorshift32(passive ? preview : w.prng);  // the debugger looks ahead without drawing
+    return low32(r % static_cast<uint32_t>(bound));
+  }
 
   Machine& m;
   Walker& w;
@@ -40,6 +47,8 @@ struct Execution final : ExprEnv, ColourView, CellBudget {
   size_t lowWater;
   TraceRecord* trace = nullptr;
   std::optional<int32_t> debug;
+  uint32_t preview = 1;
+  bool drawn = false;
 
  private:
   using Patch = std::map<uint32_t, Cell>;

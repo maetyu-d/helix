@@ -13,6 +13,7 @@ enum class View : uint8_t { Code, Colour, Harmony, Memory, Activity, Topology, S
 QString viewName(View v);
 QFont fixedFont();
 QColor paletteColour(uint8_t colour);
+QStringList wrapCall(const QString& text, qsizetype columns);
 QString colourName(uint8_t colour);  // spoken form, for example "yellow normal 3.1"
 
 class Canvas : public QAbstractScrollArea {
@@ -71,6 +72,7 @@ class Canvas : public QAbstractScrollArea {
   bool runtime_ = false, trails_ = true;
   View view_ = View::Colour;
   int cell_ = 40;
+  bool fitted_ = true;  // follow the window size until someone zooms
   QPoint anchor_{0, 0}, cursor_{0, 0};
   uint32_t walker_ = 1;
   std::deque<PathStep> path_;

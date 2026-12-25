@@ -1,0 +1,20 @@
+helix 0.1
+// Two voices wander in stacked fifths. One keeps a slow pulse, the other picks its own lengths.
+// Uses beat, rand, min, max and abs. Runs until stopped.
+size 8 2
+root 110.0
+bpm 96
+seed 11
+instrument sine "helix_live_test.scsyndef" "helix_live_test" gated {
+  freq freq
+  gate gate
+  out out 0
+  param amplitude amp 0.0 0.1 32768
+  param position pan -1.0 1.0 32768
+}
+walker low 0 0 E FREE sine
+walker high 0 1 E FREE sine
+grid {
+  SET(position,16384) ROOT FIFTH(rand(3)) PLAY(beat*2) . PLAY(beat) REST(beat) .
+  SET(position,49152) ROOT OCT(1+rand(2)) FIFTH(rand(5)-1) SET(amplitude,max(12000,36000-abs(f)*6000)) PLAY(max(beat/4,rand(3)*beat/2)) REST(beat/4) .
+}

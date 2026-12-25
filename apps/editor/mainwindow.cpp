@@ -4,6 +4,7 @@
 #include <QClipboard>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QCompleter>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFileDialog>
@@ -24,9 +25,12 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTextBlock>
+#include <QToolButton>
 #include <QVBoxLayout>
+#include <cmath>
 
 #include "helix/tuning.hpp"
+#include "reference.hpp"
 
 namespace helix::editor {
 namespace {
@@ -86,7 +90,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
       {source_, "source"}, {instruction_, "instruction"}, {value_, "value"}, {kind_, "kind"}, {hue_, "hue"}, {light_, "lightness"},
       {palette_, "palette"}, {walkers_, "walkers"}, {details_, "details"}, {log_, "log"}, {breaks_, "breakpoints"},
       {sourceErrors_, "errors"}, {transport_, "transport"}, {ticks_, "ticks"}, {active_, "active"}, {server_, "server"},
-      {faults_, "faults"}, {notice_, "notice"}, {panels_, "panels"}};
+      {faults_, "faults"}, {notice_, "notice"}, {panels_, "panels"}, {meaning_, "meaning"}, {search_, "search"}, {guide_, "guide"},
+      {play_, "play"}, {connect_, "connect"}};
   for (const auto& [widget, name] : names) widget->setObjectName(QLatin1String(name));
   loaded();
   refresh();  // the worker may have published before the connections above existed
@@ -113,12 +118,37 @@ void MainWindow::buildCentre() {
   for (int i = 0; i < 7; ++i) views_->addTab(viewName(static_cast<View>(i)));
   views_->setCurrentIndex(static_cast<int>(canvas_->view()));
   connect(views_, &QTabBar::currentChanged, this, [this](int i) { canvas_->setView(static_cast<View>(i)); });
-  left->addWidget(views_);
+  // The buttons never take focus, so the grid keeps its keys. The menus reach the same actions.
+  const auto button = [this](const QString& label, const QString& tip, auto&& slot) {
+    auto* b = new QToolButton;
+    b->setText(label);
+    b->setToolTip(tip);
+    b->setAutoRaise(true);
+    b->setFocusPolicy(Qt::NoFocus);
+    connect(b, &QToolButton::clicked, this, std::forward<decltype(slot)>(slot));
+    return b;
+  };
+  play_ = button(tr("Play"), tr("Run or pause (Space)"), [this] { toggleRun(); });
+  connect_ = button(tr("Connect..."), tr("Connect to a running scsynth, or disconnect"), [this] {
+    if (state_.connected) engine_->disconnectServer();
+    else connectDialog();
+  });
+  play_->setMinimumWidth(play_->fontMetrics().horizontalAdvance(tr("Pause")) + 20);
+  auto* top = new QHBoxLayout;
+  top->setSpacing(2);
+  top->addWidget(views_);
+  top->addStretch(1);
+  top->addWidget(play_);
+  top->addWidget(button(tr("Step"), tr("Step one instruction (Return)"), [this] { step(); }));
+  top->addWidget(button(tr("Reset"), tr("Reset to the start (R)"), [this] { reset(); }));
+  top->addWidget(connect_);
+  top->addSpacing(6);
+  left->addLayout(top);
   left->addWidget(canvas_, 1);
   across->addLayout(left, 1);
 
   panels_ = new QTabWidget;
-  panels_->setFixedWidth(340);
+  panels_->setFixedWidth(372);
   panels_->setDocumentMode(true);
   buildInspector();
   buildState();
@@ -133,6 +163,7 @@ void MainWindow::buildCentre() {
   sourceLayout->addWidget(source_, 1);
   sourceLayout->addWidget(sourceErrors_);
   panels_->addTab(sourceTab, tr("Source"));
+  buildReference();
   buildBreakpoints();
   log_ = new QPlainTextEdit;
   log_->setReadOnly(true);
@@ -177,6 +208,20 @@ void MainWindow::buildInspector() {
   instruction_ = new QLineEdit;
   instruction_->setFont(fixedFont());
   form->addRow(tr("&Instruction"), instruction_);
+  instruction_->setToolTip(tr("Return applies. %1 applies and moves to the next cell.").arg(QKeySequence(Qt::CTRL | Qt::Key_Return).toString(QKeySequence::NativeText)));
+  QStringList words;
+  for (const ReferenceEntry& e : reference())
+    if (e.instruction && e.usage.size() > 1 && e.insert.size() > 1) words << e.insert;
+  words.sort();
+  auto* completer = new QCompleter(words, this);
+  completer->setCaseSensitivity(Qt::CaseInsensitive);
+  completer->popup()->setFont(fixedFont());
+  instruction_->setCompleter(completer);
+  // The popup hands Return straight to the field, past the event filter.
+  connect(instruction_, &QLineEdit::returnPressed, this, [this] { commitCell(false); });
+  connect(instruction_, &QLineEdit::textChanged, this, [this](const QString& typed) {
+    if (!filling_) meaning_->setText(explain(typed));
+  });
   value_ = new QLineEdit;
   value_->setFont(fixedFont());
   form->addRow(tr("&Value"), value_);
@@ -191,6 +236,8 @@ void MainWindow::buildInspector() {
   form->addRow(apply);
   meaning_ = new QLabel;
   meaning_->setWordWrap(true);
+  meaning_->setAlignment(Qt::AlignLeft | Qt::AlignTop);
+  meaning_->setMinimumHeight(3 * meaning_->fontMetrics().lineSpacing());  // the palette below stays put
   form->addRow(tr("Meaning"), meaning_);
   fullText_ = new QLabel;
   fullText_->setFont(fixedFont());
@@ -273,6 +320,70 @@ void MainWindow::buildState() {
     refreshState();
   });
   connect(panels_, &QTabWidget::currentChanged, this, [this] { refreshState(); });
+}
+
+void MainWindow::buildReference() {
+  auto* tab = new QWidget;
+  auto* layout = new QVBoxLayout(tab);
+  layout->setContentsMargins(0, 6, 0, 0);
+  search_ = new QLineEdit;
+  search_->setPlaceholderText(tr("Search instructions and names"));
+  search_->setAccessibleName(tr("Search the reference"));
+  search_->setClearButtonEnabled(true);
+  guide_ = new QTableWidget(0, 2);
+  guide_->setAccessibleName(tr("Reference, press Return to use an entry in the current cell"));
+  guide_->horizontalHeader()->hide();
+  guide_->verticalHeader()->hide();
+  guide_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Interactive);
+  guide_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+  guide_->setColumnWidth(0, 130);
+  guide_->setShowGrid(false);
+  guide_->setWordWrap(true);
+  guide_->verticalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+  guide_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  guide_->setSelectionBehavior(QAbstractItemView::SelectRows);
+  guide_->setSelectionMode(QAbstractItemView::SingleSelection);
+  guide_->setTabKeyNavigation(false);
+  guide_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  layout->addWidget(search_);
+  layout->addWidget(guide_, 1);
+  panels_->addTab(tab, tr("Help"));
+  connect(search_, &QLineEdit::textChanged, this, &MainWindow::filterReference);
+  connect(guide_, &QTableWidget::itemActivated, this, [this](QTableWidgetItem* item) { insertReference(item->row()); });
+  filterReference({});
+}
+
+void MainWindow::filterReference(const QString& filter) {
+  guide_->setRowCount(0);
+  const auto& all = reference();
+  // Named calls first, then expression names, then the single glyphs.
+  std::vector<size_t> order;
+  for (int group = 0; group < 3; ++group)
+    for (size_t i = 0; i < all.size(); ++i)
+      if ((!all[i].instruction ? 1 : all[i].usage.size() > 1 ? 0 : 2) == group) order.push_back(i);
+  for (const size_t i : order) {
+    const ReferenceEntry& e = all[i];
+    if (!e.usage.contains(filter, Qt::CaseInsensitive) && !e.meaning.contains(filter, Qt::CaseInsensitive)) continue;
+    const int row = guide_->rowCount();
+    guide_->insertRow(row);
+    QString usage = e.usage;
+    auto* name = new QTableWidgetItem(usage.replace(QLatin1Char('('), QStringLiteral("\n(")));
+    if (e.usage.size() < 16) name->setText(e.usage);
+    name->setFont(fixedFont());
+    name->setData(Qt::UserRole, static_cast<int>(i));
+    guide_->setItem(row, 0, name);
+    guide_->setItem(row, 1, new QTableWidgetItem(e.instruction ? e.meaning : tr("In expressions: %1").arg(e.meaning)));
+  }
+}
+
+void MainWindow::insertReference(int row) {
+  const ReferenceEntry& e = reference()[static_cast<size_t>(guide_->item(row, 0)->data(Qt::UserRole).toInt())];
+  Q_EMIT canvas_->editRequested();
+  if (e.instruction) instruction_->setText(e.insert);
+  else {
+    instruction_->setCursorPosition(static_cast<int>(instruction_->text().size()) - (instruction_->text().endsWith(QLatin1Char(')')) ? 1 : 0));
+    instruction_->insert(e.insert);
+  }
 }
 
 void MainWindow::buildBreakpoints() {
@@ -370,6 +481,7 @@ void MainWindow::buildMenus() {
   add(view, tr("Next view (Tab)"), [this] { canvas_->setView(static_cast<View>((static_cast<int>(canvas_->view()) + 1) % 7)); });
   add(view, tr("Zoom &in (=)"), [this] { canvas_->zoom(1); });
   add(view, tr("Zoom &out (-)"), [this] { canvas_->zoom(-1); });
+  add(view, tr("Zoom to &fit (0)"), [this] { canvas_->fit(); });
   view->addSeparator();
   add(view, tr("Show or &hide panels (H)"), [this] { panels_->setVisible(!panels_->isVisible()); });
   add(view, tr("Show or hide status &strip"), [this] { statusBar()->setVisible(!statusBar()->isVisible()); });
@@ -572,8 +684,12 @@ bool MainWindow::eventFilter(QObject* watched, QEvent* e) {
   if (e->type() == QEvent::KeyPress && (watched == instruction_ || watched == value_)) {
     const int key = static_cast<QKeyEvent*>(e)->key();
     if (key == Qt::Key_Return || key == Qt::Key_Enter) {  // consumed, or it would go on to step the program
-      applyInspector();
+      commitCell(static_cast<QKeyEvent*>(e)->modifiers() & Qt::ControlModifier);
+      return true;
+    }
+    if (key == Qt::Key_Escape) {  // the completion list takes its own Escape first
       canvas_->setFocus();
+      refreshInspector();
       return true;
     }
   }
@@ -597,6 +713,7 @@ void MainWindow::keyPressEvent(QKeyEvent* e) {
     case Qt::Key_Equal:
     case Qt::Key_Plus: canvas_->zoom(1); break;
     case Qt::Key_Minus: canvas_->zoom(-1); break;
+    case Qt::Key_0: canvas_->fit(); break;
     case Qt::Key_Left: canvas_->pan(-1, 0); break;
     case Qt::Key_Right: canvas_->pan(1, 0); break;
     case Qt::Key_Up: canvas_->pan(0, -1); break;
@@ -615,8 +732,19 @@ void MainWindow::keyPressEvent(QKeyEvent* e) {
 
 // ---- Editing -----------------------------------------------------------------------------
 
-void MainWindow::applyInspector() {
-  if (!document_->program()) return;
+// A rejected instruction stays in the field to be corrected. Escape gives up.
+void MainWindow::commitCell(bool onward) {
+  if (!applyInspector()) return;
+  canvas_->setFocus();
+  if (!onward) return;
+  const QPoint at = canvas_->cursorCell();
+  const bool last = at.x() + 1 == document_->program()->width;
+  canvas_->setCursorCell(last ? QPoint(0, (at.y() + 1) % document_->program()->height) : at + QPoint(1, 0));
+  Q_EMIT canvas_->editRequested();
+}
+
+bool MainWindow::applyInspector() {
+  if (!document_->program()) return false;
   const QString instruction = instruction_->text().trimmed(), value = value_->text().trimmed();
   static const char* names[] = {"", "grey", "white", "black"};
   const int kind = kind_->currentIndex();
@@ -625,7 +753,7 @@ void MainWindow::applyInspector() {
   const CellCompile c = compileCell(*document_->program(), token);
   if (!c.ok) {
     say(QString::fromStdString(c.error.message));
-    return;
+    return false;
   }
   const OperandTuple* tuple = c.tuple ? &*c.tuple : c.cell.operand != 0 ? &document_->program()->pool[c.cell.operand] : nullptr;
   const std::string canonical = spellCell(c.cell, tuple);
@@ -633,7 +761,7 @@ void MainWindow::applyInspector() {
   const QRect r = canvas_->selection();
   for (int y = r.top(); y <= r.bottom(); ++y)
     for (int x = r.left(); x <= r.right(); ++x) cells.push_back({x, y, canonical});
-  document_->setCells(cells);
+  return document_->setCells(cells);
 }
 
 void MainWindow::paint(uint8_t colour) {
@@ -774,7 +902,11 @@ void MainWindow::refreshStrip() {
   if (state_.machine->halt == Halt::Finished && !running()) transport = tr("Finished");
   if (needsReset_) transport += tr(", reset needed");
   transport_->setText(transport);
-  ticks_->setText(tr("tick %1 sent, %2 audible").arg(state_.sentTick).arg(state_.audibleTick));
+  const double beat = 1 + static_cast<double>(state_.audibleTick) / static_cast<double>(state_.program->ppqn);
+  ticks_->setText(tr("beat %1, tick %2").arg(std::floor(beat * 10) / 10, 0, 'f', 1).arg(state_.audibleTick));
+  ticks_->setToolTip(tr("Position being heard. Computed up to tick %1.").arg(state_.sentTick));
+  play_->setText(running() ? tr("Pause") : tr("Play"));
+  connect_->setText(state_.connected ? tr("Disconnect") : tr("Connect..."));
   int active = 0;
   for (const Walker& w : state_.machine->walkers) active += w.status == Status::Active;
   active_->setText(tr("%n walker(s)", nullptr, active));
@@ -844,7 +976,6 @@ void MainWindow::refreshInspector() {
   const QRect sel = canvas_->selection();
   position_->setText(sel.width() * sel.height() > 1 ? tr("%1 x %2 cells selected").arg(sel.width()).arg(sel.height()) : tr("One cell selected"));
   fullText_->setText(canvas_->cellLabel(at.x(), at.y()));
-  meaning_->setText(text(opcodeInfo(c.opcode)->description) + tr(". Colour %1.").arg(colourName(c.colour)));
   // Leave fields alone while someone is typing in the inspector.
   const QWidget* focus = QApplication::focusWidget();
   const bool typing = isTextEntry(focus) && inspector_->isAncestorOf(focus);
@@ -854,6 +985,7 @@ void MainWindow::refreshInspector() {
   if (focus != column_) column_->setValue(at.x());
   if (focus != row_) row_->setValue(at.y());
   if (!typing || focus == column_ || focus == row_) {
+    meaning_->setText(text(opcodeInfo(c.opcode)->description) + tr(". Colour %1.").arg(colourName(c.colour)));
     instruction_->setText(QString::fromStdString(spellInstruction(c, c.operand == 0 ? nullptr : &p.pool[c.operand])));
     value_->setText(QString::number(c.value));
     kind_->setCurrentIndex(isChromatic(c.colour) ? 0 : c.colour - kGrey + 1);

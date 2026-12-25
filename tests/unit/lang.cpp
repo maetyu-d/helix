@@ -13,6 +13,7 @@ struct PlainEnv final : ExprEnv {
   int32_t reg(int32_t i) override { return i; }
   int32_t call(ExprCall, int32_t x, int32_t y) override { return x * 100 + y; }
   void divideByZero() override { ++divisions; }
+  int32_t random(int32_t bound) override { return bound - 1; }
 };
 int32_t eval(std::string_view text, int* divisions = nullptr) {
   const auto c = compileExpr(text);
@@ -101,6 +102,22 @@ TEST(expr, limits) {
   for (int i = 0; i < 128; ++i) over += "+1";   // 257 operations
   CHECK(compileExpr(wide).result.has_value());
   CHECK_EQ(exprError(over), Code::EXPR_LIMIT);
+}
+TEST(expr, functions) {
+  CHECK_EQ(eval("min(3,-4)"), -4);
+  CHECK_EQ(eval("max(3,min(9,5))*2"), 10);
+  CHECK_EQ(eval("abs(-7)+abs(7)"), 14);
+  CHECK_EQ(eval("abs(0x80000000)"), INT32_MIN);
+  CHECK_EQ(eval("rand(6)"), 5);
+  CHECK_EQ(eval("beat/7"), 1);
+  CHECK_EQ(compileExpr(" max( 1 , (2) ) + ABS").error.code, Code::UNKNOWN_NAME);
+  CHECK_EQ(compileExpr("max( 1 , (2+r1) )").result->text, std::string("max(1,2+r1)"));
+  CHECK(exprError("min(1)") == Code::ARITY);
+  CHECK(exprError("rand(1,2)") == Code::ARITY);
+  CHECK(exprError("abs()") == Code::SYNTAX);
+  CHECK(exprError("rand") == Code::UNKNOWN_NAME);
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Max, 0}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Random, 0}}, false}));
 }
 TEST(expr, verifier_rejects_bad_bytecode) {
   CHECK(!verifyExpr({}));

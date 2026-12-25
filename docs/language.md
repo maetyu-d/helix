@@ -81,6 +81,7 @@ Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:
 
 | Name | Value |
 |---|---|
+| `beat` | Ticks in one quarter note (`ppqn`), so `beat/2` is half a beat |
 | `t n s` | Tick, PLAY and HOLD starts so far, instructions completed |
 | `x y W H k d` | Column, row, width, height, walker ID, direction |
 | `f o` | Effective fifth and octave |
@@ -88,6 +89,10 @@ Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:
 | `r0` to `r15` | Registers |
 | `a` or `area`, `width height edge cx cy visits` | Properties of the connected same-colour region |
 | `cell(X,Y) hue(X,Y) light(X,Y) op(X,Y) visits(X,Y)` | Value, hue, lightness, opcode ID, own landing count |
+| `min(A,B) max(A,B) abs(A)` | Smaller, larger, value without its sign |
+| `rand(N)` | Random whole number from 0 to N-1. 0 if N is below 1 |
+
+`rand` draws from the walker's own generator, the one `?` and `SHUFFLE` use, so a piece repeats exactly for the same `seed`. A branch that is not taken draws nothing. Breakpoint conditions never draw.
 
 ## Opcodes
 

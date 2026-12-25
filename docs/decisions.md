@@ -12,6 +12,8 @@ Choices made where the specification was silent or allowed several readings.
 - FLOOD takes hue modulo 12 and lightness modulo 3.
 - DILATE copies whole cells.
 - Copying from outside a wall gives a grey dot and a `BOUNDS` warning.
+- `beat`, `rand`, `min`, `max` and `abs` are additions to the specified expressions. They are purely additive: existing sources, opcode IDs, snapshots and traces are unchanged, and the header stays `helix 0.1`. An older build rejects a source that uses them with `UNKNOWN_NAME`.
+- `rand` takes the generator word modulo N, like `SHUFFLE`. `abs` of the most negative number wraps to itself.
 
 ## Runtime
 
@@ -38,7 +40,9 @@ Choices made where the specification was silent or allowed several readings.
 ## Editor
 
 - Stepping is silent. Only Run sends sound.
-- Return in a cell field commits the cell and returns to the grid. It does not step.
+- Return in a cell field commits the cell and returns to the grid. It does not step. With Command or Ctrl it goes on to the next cell. A rejected instruction stays in the field.
+- The transport buttons never take keyboard focus, so grid keys keep working after a click.
+- The grid follows the window size until someone zooms. `0` returns to that.
 - Views label chromatic cells as `hue.lightness`, so colour is never the only cue.
 - A document that has never compiled cannot run, even if an earlier one could.
 - The `AGL` framework that Qt 6.8 lists is left out of the link. Current macOS SDKs cannot link it and nothing here uses it.
