@@ -1,0 +1,44 @@
+# Decisions
+
+Choices made where the specification was silent or allowed several readings.
+
+## Language
+
+- `a` is an alias of `area`. Bare `visits` means region visits, and is tracked only if some operand uses it.
+- `BR` direction pairs use fixed operand slots 1-64. The pairs equal to `_` and `|` normalise to those glyphs.
+- The writer keeps comments and declaration order, and drops blank lines.
+- `//` starts a comment even inside braces.
+- `origin` coordinates go up to 1000000. A byte order mark is an error.
+- FLOOD takes hue modulo 12 and lightness modulo 3.
+- DILATE copies whole cells.
+- Copying from outside a wall gives a grey dot and a `BOUNDS` warning.
+
+## Runtime
+
+- A forked child copies `s` and `n`, counting the finished FORK.
+- A start outside 1-20000 Hz still counts in `n` and is logged as `suppressed`.
+- JOIN judges "already ended" at the start of the round.
+- DISTANCE uses round-start positions for both walkers.
+- Killing one's own unborn child cancels the birth.
+- MUTATE skips white and black cells with a warning.
+- An overflowing inbox faults the receiver. The 128-walker limit stops the session.
+- Limits reached during a commit are checked once the commit is complete.
+- Finished walkers are kept for inspection, then pruned beyond 1024-2048 entries.
+- An edit is pending work at its tick, so it can wake a finished or deadlocked session.
+- One-shot disposal is one `stop-oneshots` event per walker.
+
+## Server
+
+- Client IDs must be 0-31.
+- Two files declaring the same definition name are rejected.
+- Asset paths containing `*`, `?` or `[` are rejected because scsynth expands them.
+- Resume waits until 10 ms after the last scheduled time. Every open gated voice restarts, one-shots never do.
+- If a group ID is taken, HELIX tries up to 8 more, 65536 apart. After a reconnect it frees only its own old group.
+
+## Editor
+
+- Stepping is silent. Only Run sends sound.
+- Return in a cell field commits the cell and returns to the grid. It does not step.
+- Views label chromatic cells as `hue.lightness`, so colour is never the only cue.
+- A document that has never compiled cannot run, even if an earlier one could.
+- The `AGL` framework that Qt 6.8 lists is left out of the link. Current macOS SDKs cannot link it and nothing here uses it.

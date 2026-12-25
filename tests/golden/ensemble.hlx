@@ -1,0 +1,21 @@
+helix 0.1
+// Covers forks, messages, barriers, collisions, voices, colours, transforms and warnings.
+size 8 5
+collision BOUNCE
+seed 5
+barrier meet 2
+instrument tone "defs/tone.scsyndef" "tone" gated {
+  freq freq
+  gate gate
+  param level amp 0.0 0.5 32768
+}
+walker A 0 0 E RELATIVE tone
+walker B 0 1 E FREE tone
+walker C 7 2 W ABSOLUTE
+grid {
+  [0.0]PLAY(4) [2.0]FORK(SE) [3.1]SET(level,r1*500) SYNC(meet) [5.0]STORE(1,n) $ BROADCAST(t) .
+  HOLD [4.0]RECV + SEND(level,n*9) SYNC(meet) RELEASE WAIT(3) ?
+  ROLLX(0,3,8,1,1) WAIT(5) TRACE(area) {1%0} [white]. + XOR(0,3,4,1,4,3) TEMPER
+  [1.0,3]. [1.0,5]. [2.0]^ . [grey,9]^ . ^ ^
+  ^ ^ ^ ^ ^ ^ ^ ^
+}

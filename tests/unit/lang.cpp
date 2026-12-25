@@ -1,0 +1,294 @@
+#include <fstream>
+#include <random>
+
+#include "../support.hpp"
+#include "helix/text.hpp"
+
+using namespace support;
+
+namespace {
+struct PlainEnv final : ExprEnv {
+  int divisions = 0;
+  int32_t name(ExprName) override { return 7; }
+  int32_t reg(int32_t i) override { return i; }
+  int32_t call(ExprCall, int32_t x, int32_t y) override { return x * 100 + y; }
+  void divideByZero() override { ++divisions; }
+};
+int32_t eval(std::string_view text, int* divisions = nullptr) {
+  const auto c = compileExpr(text);
+  if (!c.result) std::printf("    expr '%s': %s\n", std::string(text).c_str(), c.error.message.c_str());
+  REQUIRE(c.result.has_value());
+  PlainEnv env;
+  const int32_t v = evalExpr(c.result->code, env);
+  if (divisions != nullptr) *divisions = env.divisions;
+  // The canonical spelling must mean the same thing and be a fixed point.
+  const auto again = compileExpr(c.result->text);
+  REQUIRE(again.result.has_value());
+  CHECK_EQ(again.result->text, c.result->text);
+  PlainEnv env2;
+  CHECK_EQ(evalExpr(again.result->code, env2), v);
+  return v;
+}
+Code exprError(std::string_view text) {
+  const auto c = compileExpr(text);
+  REQUIRE(!c.result.has_value());
+  return c.error.code;
+}
+const std::string kFixture =
+    "helix 0.1\nsize 6 4\nwalker A 0 0 E FREE\ngrid {\n  > 2 3 + : v\n  . . . . . *\n  . . . . . v\n  @ . . . . <\n}\n";
+}  // namespace
+
+TEST(expr, A01_arithmetic) {
+  CHECK_EQ(eval("0x7fffffff+1"), INT32_MIN);
+  CHECK_EQ(eval("-7/3"), -2);
+  CHECK_EQ(eval("-7%3"), -1);
+  CHECK_EQ(eval("-2>>1"), -1);
+  CHECK_EQ(eval("1<<33"), 2);
+  CHECK_EQ(eval("0x80000000/-1"), INT32_MIN);
+  CHECK_EQ(eval("0x80000000%-1"), 0);
+  CHECK_EQ(eval("0xffffffff"), -1);
+  CHECK_EQ(eval("4294967295"), -1);
+  CHECK_EQ(eval("0x80000000>>31"), -1);
+  CHECK_EQ(eval("65536*65536+5"), 5);
+}
+TEST(expr, A02_short_circuit) {
+  int divisions = -1;
+  CHECK_EQ(eval("0 && (1/0)", &divisions), 0);
+  CHECK_EQ(divisions, 0);
+  CHECK_EQ(eval("1%0", &divisions), 0);
+  CHECK_EQ(divisions, 1);
+  CHECK_EQ(eval("5 || 1/0", &divisions), 1);
+  CHECK_EQ(divisions, 0);
+  CHECK_EQ(eval("1 ? 9 : 1/0", &divisions), 9);
+  CHECK_EQ(divisions, 0);
+}
+TEST(expr, precedence) {
+  CHECK_EQ(eval("1+2*3"), 7);
+  CHECK_EQ(eval("(1+2)*3"), 9);
+  CHECK_EQ(eval("10-4-3"), 3);
+  CHECK_EQ(eval("10-(4-3)"), 9);
+  CHECK_EQ(eval("1|2^3&4"), (1 | (2 ^ (3 & 4))));
+  CHECK_EQ(eval("1<<2+1"), 8);
+  CHECK_EQ(eval("1<2==1"), 1);
+  CHECK_EQ(eval("0?1:0?2:3"), 3);
+  CHECK_EQ(eval("1?2:3?4:5"), 2);
+  CHECK_EQ(eval("(1?0:3)?4:5"), 5);
+  CHECK_EQ(eval("0||0&&1"), 0);
+  CHECK_EQ(eval("2&&3"), 1);
+  CHECK_EQ(eval("0||7"), 1);
+  CHECK_EQ(eval("- -5"), 5);
+  CHECK_EQ(eval("1- -5"), 6);
+  CHECK_EQ(eval("!~-1"), 1);
+  CHECK_EQ(eval("+3"), 3);
+  CHECK_EQ(eval("cell(1+1, 3)"), 203);
+  CHECK_EQ(eval("r15+x"), 22);
+  CHECK_EQ(eval("7>=7&&3!=4"), 1);
+}
+TEST(expr, errors) {
+  for (const char* bad : {"", "1+", "(1", "1)", "1 2", "a=1", "1..2", "0x", "12ab", "$", "1?2", "4294967296", "0x100000000"})
+    CHECK_EQ(exprError(bad), Code::SYNTAX);
+  for (const char* bad : {"foo", "r16", "r01", "foo(1,2)", "t2"}) CHECK_EQ(exprError(bad), Code::UNKNOWN_NAME);
+  CHECK_EQ(exprError("cell(1)"), Code::ARITY);
+  CHECK_EQ(exprError("cell(1,2,3)"), Code::ARITY);
+}
+TEST(expr, limits) {
+  CHECK(compileExpr(std::string(64, '(') + "1" + std::string(64, ')')).result.has_value());
+  CHECK_EQ(exprError(std::string(65, '(') + "1" + std::string(65, ')')), Code::EXPR_LIMIT);
+  CHECK_EQ(exprError(std::string(100000, '(')), Code::EXPR_LIMIT);
+  CHECK_EQ(exprError(std::string(100000, '-') + "1"), Code::EXPR_LIMIT);
+  std::string wide = "1", over = "1";
+  for (int i = 0; i < 127; ++i) wide += "+1";   // 128 pushes, 127 adds
+  for (int i = 0; i < 128; ++i) over += "+1";   // 257 operations
+  CHECK(compileExpr(wide).result.has_value());
+  CHECK_EQ(exprError(over), Code::EXPR_LIMIT);
+}
+TEST(expr, verifier_rejects_bad_bytecode) {
+  CHECK(!verifyExpr({}));
+  CHECK(!verifyExpr({{{ExprOpCode::Add, 0}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Jump, 0}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Jump, 9}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Register, 16}}, false}));
+  CHECK(verifyExpr({{{ExprOpCode::Push, 1}}, false}));
+}
+TEST(expr, random_round_trip) {
+  // Random trees printed with full parentheses must equal their canonical spelling.
+  std::mt19937 rng(7);
+  const std::function<std::string(int)> make = [&](int depth) -> std::string {
+    if (depth == 0 || rng() % 4 == 0) return rng() % 3 ? std::to_string(rng() % 50) : "r" + std::to_string(rng() % 16);
+    static const char* ops[] = {"+", "-", "*", "/", "%", "<<", ">>", "<", "<=", ">", ">=", "==", "!=", "&", "^", "|", "&&", "||"};
+    if (rng() % 6 == 0) return std::string(1, "-!~+"[rng() % 4]) + "(" + make(depth - 1) + ")";
+    if (rng() % 6 == 0) return "((" + make(depth - 1) + ")?(" + make(depth - 1) + "):(" + make(depth - 1) + "))";
+    return "((" + make(depth - 1) + ")" + ops[rng() % 18] + "(" + make(depth - 1) + "))";
+  };
+  for (int i = 0; i < 3000; ++i) eval(make(4));
+}
+
+TEST(source, fixture_parses_and_round_trips) {
+  const auto p = build(kFixture);
+  CHECK_EQ(p->width, 6);
+  CHECK_EQ(p->height, 4);
+  CHECK_EQ(formatProgram(*p), kFixture);
+  CHECK_EQ(p->cellSpans[1].line, 5u);
+  CHECK_EQ(p->cellSpans[1].column, 5u);
+}
+TEST(source, defaults) {
+  const auto p = build(kFixture);
+  CHECK_EQ(p->root, 440.0);
+  CHECK_EQ(p->milliBpm, 120000u);
+  CHECK_EQ(p->ppqn, 960u);
+  CHECK_EQ(p->seed, 1u);
+  CHECK(p->boundary == Boundary::Wrap);
+  CHECK(p->collision == Collision::Pass);
+}
+TEST(source, canonical_form_is_stable) {
+  const std::string messy =
+      "// opening note\r\nhelix   0.1\r\n\r\nsize 8 2 // eight wide\nbpm 97.50\nroot 261.6255653006\nseed 4294967295\nboundary wall\ncollision CROSS\n"
+      "origin 3 1\nppqn 480\nbarrier meet 2\ninstrument g \"a \\\"b\\\\.scsyndef\" \"n\" gated {\n // inside\n freq f\n gate g // the gate\n param a amp -0.5 1e3 7\n out out 2\n}\n"
+      "walker A 0 0 E FREE g\nwalker B 1 1 NW ABSOLUTE\ngrid {\n"
+      "  [3.1,-7]. [white]. [black]. \xE2\x86\x92 \xE2\x86\x98 STOP {1 + 2*(3)} [grey,5]BR( E , W )\n"
+      "  BR(S,N) BR(N,E) PLAY PLAY( 960 / 2 ) SET(a, v & 0xFF) SYNC(meet) INST(g) [ 11.2 , +4 ]FORK(SW)\n}\n// closing note\n";
+  const auto p = build(messy);
+  const std::string once = formatProgram(*p);
+  const std::string want =
+      "// opening note\nhelix 0.1\nsize 8 2 // eight wide\nbpm 97.5\nroot 261.6255653006\nseed 4294967295\nboundary wall\ncollision CROSS\n"
+      "origin 3 1\nppqn 480\nbarrier meet 2\ninstrument g \"a \\\"b\\\\.scsyndef\" \"n\" gated {\n  // inside\n  freq f\n  gate g // the gate\n  param a amp -0.5 1000.0 7\n  out out 2\n}\n"
+      "walker A 0 0 E FREE g\nwalker B 1 1 NW ABSOLUTE\ngrid {\n"
+      "  [3.1,-7]. [white]. [black]. > \xE2\x86\x98 @ {1+2*3} [grey,5]_\n"
+      "  | BR(N,E) PLAY PLAY(960/2) SET(a,v&0xff) SYNC(meet) INST(g) [11.2,4]FORK(SW)\n}\n// closing note\n";
+  CHECK_EQ(once, want);
+  const auto q = build(once);
+  CHECK_EQ(formatProgram(*q), once);
+  CHECK(q->grid.cells() == p->grid.cells());
+}
+TEST(source, rejects_malformed_shapes) {
+  const auto with = [](const std::string& decl, const std::string& rows) { return "helix 0.1\n" + decl + "grid {\n" + rows + "}\n"; };
+  const std::string ok = "size 2 2\nwalker A 0 0 E FREE\n";
+  CHECK_EQ(compileError(with(ok, ". .\n")), Code::GRID_SHAPE);
+  CHECK_EQ(compileError(with(ok, ". .\n. .\n. .\n")), Code::GRID_SHAPE);
+  CHECK_EQ(compileError(with(ok, ". . .\n. .\n")), Code::GRID_SHAPE);
+  CHECK_EQ(compileError(with(ok, ".\n. .\n")), Code::GRID_SHAPE);
+  CHECK_EQ(compileError(with("walker A 0 0 E FREE\n", ".\n")), Code::MISSING);
+  CHECK_EQ(compileError(with("size 1 1\n", ".\n")), Code::MISSING);
+  CHECK_EQ(compileError(with("size 1 1\nsize 1 1\nwalker A 0 0 E FREE\n", ".\n")), Code::DUPLICATE);
+  CHECK_EQ(compileError(with("size 1 1\nwalker A 0 0 E FREE\nwalker A 0 0 E FREE\n", ".\n")), Code::DUPLICATE);
+  CHECK_EQ(compileError(with("size 1025 1\nwalker A 0 0 E FREE\n", ".\n")), Code::OUT_OF_RANGE);
+  CHECK_EQ(compileError(with("size 0 1\nwalker A 0 0 E FREE\n", ".\n")), Code::OUT_OF_RANGE);
+  CHECK_EQ(compileError(with("size 1 1\nwalker A 1 0 E FREE\n", ".\n")), Code::BAD_START);
+  CHECK_EQ(compileError(with("size 1 1\nwalker A 0 0 E FREE\n", "[black].\n")), Code::BAD_START);
+  CHECK_EQ(compileError(with("size 1 1\nwalker A 0 0 E FREE nope\n", ".\n")), Code::UNKNOWN_NAME);
+  CHECK_EQ(compileError(with("size 1 1\nwalker A 0 0 east FREE\n", ".\n")), Code::UNKNOWN_NAME);
+  CHECK_EQ(compileError(with("size 1 1\nWalker A 0 0 E FREE\n", ".\n")), Code::UNKNOWN_NAME);
+  CHECK_EQ(compileError(with(ok, ". .\n. .\n") + "extra\n"), Code::SYNTAX);
+  CHECK_EQ(compileError("helix 0.1\nsize 1 1\nwalker A 0 0 E FREE\ngrid {\n.\n"), Code::SYNTAX);
+  CHECK_EQ(compileError("helix 0.2\nsize 999999999 1\n"), Code::BAD_VERSION);
+  CHECK_EQ(compileError(""), Code::BAD_VERSION);
+  CHECK_EQ(compileError(std::string("helix 0.1\n// \xC3\x28\n")), Code::INVALID_UTF8);
+  CHECK_EQ(compileError(std::string("helix 0.1\n// \xED\xA0\x80\n")), Code::INVALID_UTF8);
+  CHECK_EQ(compileError(std::string("helix 0.1\n// \xE2\x86")), Code::INVALID_UTF8);
+  CHECK_EQ(compileError(std::string(kMaxSourceBytes + 1, ' ')), Code::FILE_TOO_LARGE);
+}
+TEST(source, rejects_bad_cells) {
+  const auto cell = [](const std::string& c) { return compileError("helix 0.1\nsize 1 1\nwalker A 0 0 E FREE\ngrid {\n" + c + "\n}\n"); };
+  for (const char* bad : {"[white]>", "[black,1].", "[12.0].", "[0.3].", "[red].", "[1.1,2147483648].", "[1.1,x]."}) CHECK_EQ(cell(bad), Code::BAD_CELL);
+  for (const char* bad : {"PLAY()", "WAIT", "WAIT(1,2)", ">(1)", "COPY(1,2)"}) CHECK((cell(bad) == Code::ARITY) || (cell(bad) == Code::SYNTAX));
+  for (const char* bad : {"FROB", "FORK(east)", "INST(x)", "SET(x,1)", "SYNC(x)", "EXPR", "12a"}) CHECK((cell(bad) == Code::UNKNOWN_NAME) || (cell(bad) == Code::SYNTAX));
+  for (const char* bad : {"{1", "WAIT(1", "[0.0", "[0.0]", "..", "{1}2", "12"}) CHECK_EQ(cell(bad), Code::SYNTAX);
+}
+TEST(source, instrument_rules) {
+  const auto inst = [](const std::string& life, const std::string& body) {
+    return "helix 0.1\nsize 1 1\nwalker A 0 0 E FREE\ninstrument i \"p\" \"n\" " + life + " {\n" + body + "}\ngrid {\n.\n}\n";
+  };
+  build(inst("oneshot", "freq f\n"));
+  CHECK_EQ(compileError(inst("oneshot", "")), Code::MISSING);
+  CHECK_EQ(compileError(inst("gated", "freq f\n")), Code::MISSING);
+  CHECK_EQ(compileError(inst("oneshot", "freq f\ngate g\n")), Code::MISSING);
+  CHECK_EQ(compileError(inst("oneshot", "freq f\nfreq g\n")), Code::DUPLICATE);
+  CHECK_EQ(compileError(inst("oneshot", "freq f\nparam a f 0 1 0\n")), Code::DUPLICATE);
+  CHECK_EQ(compileError(inst("oneshot", "freq f\nparam a b 1 0 0\n")), Code::OUT_OF_RANGE);
+  CHECK_EQ(compileError(inst("oneshot", "freq f\nparam a b 0 1e39 0\n")), Code::OUT_OF_RANGE);
+  CHECK_EQ(compileError(inst("oneshot", "freq f\nparam a b 0 1 65536\n")), Code::OUT_OF_RANGE);
+  CHECK_EQ(compileError(inst("forever", "freq f\n")), Code::UNKNOWN_NAME);
+}
+TEST(source, reports_several_errors_with_spans) {
+  const auto r = compile("helix 0.1\nsize 1 1\nroot 0\nbpm 1000\nwalker A 0 0 E FREE\ngrid {\nWOW\n}\n");
+  REQUIRE(r.diagnostics.size() == 3);
+  CHECK_EQ(r.diagnostics[0].span->line, 3u);
+  CHECK_EQ(r.diagnostics[1].span->line, 4u);
+  CHECK_EQ(r.diagnostics[2].span->line, 7u);
+}
+TEST(source, opcode_table_is_frozen) {
+  // Changing any existing ID breaks saved programs that use op() or i.
+  std::string all;
+  uint16_t id = 0;
+  std::string previous;
+  for (const auto& info : opcodeTable()) {
+    CHECK_EQ(info.id, id);
+    if (id >= 20) {
+      CHECK(previous < std::string(info.spelling));
+      previous = std::string(info.spelling);
+    }
+    all += std::string(info.spelling) + " ";
+    ++id;
+  }
+  CHECK_EQ(all, std::string(". > \xE2\x86\x98 v \xE2\x86\x99 < \xE2\x86\x96 ^ \xE2\x86\x97 @ 0 1 2 3 4 5 6 7 8 9 ! # $ % & * + - / : = ? ANCHOR BR BROADCAST COMMA COPY D "
+                            "DILATE DISTANCE DRIFT ERODE EXPR FIFTH FLOOD FORK G HOLD INST INTERLEAVE INV INVERT J JOIN KILL L MERGE MIRRORX MIRRORY MOVE O OCT PLAY R RECV "
+                            "RELEASE REST RETURN ROLLX ROLLY ROOT ROTATE S SEND SET SHUFFLE SPAWN STORE SYNC TEMPER TILE TRACE TRANSPOSE U WAIT X XOR \\ _ c e g h i l m p w | ~ "));
+}
+TEST(source, text_helpers) {
+  CHECK_EQ(formatDecimal(440), std::string("440.0"));
+  CHECK_EQ(formatDecimal(0.1), std::string("0.1"));
+  CHECK_EQ(formatDecimal(-0.0), std::string("0.0"));
+  CHECK_EQ(*parseDecimal("1e-3"), 0.001);
+  for (const char* bad : {"", ".5", "5.", "1e", "nan", "inf", "0x1", "1,5", " 1", "1e999"}) CHECK(!parseDecimal(bad));
+  CHECK_EQ(*parseUnsigned("18446744073709551615", UINT64_MAX), UINT64_MAX);
+  CHECK(!parseUnsigned("18446744073709551616", UINT64_MAX));
+  CHECK(!parseUnsigned("256", 255));
+}
+TEST(source, bounded_fuzz) {
+  // Mutated and truncated sources must compile or fail cleanly. Successes must round-trip.
+  const std::string seed = source("barrier b 2\nwalker A 0 0 E FREE glass\n" + std::string(kInstruments),
+                                  "[3.1,-7]PLAY(t%7+1) {r1?2:3} [white]. BR(N,E)\nSET(position,1) SYNC(b) [black]. FORK(E)\n");
+  build(seed);
+  std::mt19937 rng(11);
+  int compiled = 0;
+  for (int i = 0; i < 20000; ++i) {
+    std::string s = seed;
+    const int edits = 1 + static_cast<int>(rng() % 4);
+    for (int e = 0; e < edits; ++e) {
+      const size_t at = rng() % s.size();
+      switch (rng() % 4) {
+        case 0: s[at] = static_cast<char>(rng() % 256); break;
+        case 1: s.erase(at, 1 + rng() % 6); break;
+        case 2: s.insert(at, 1, "(){}[],.0-/\"\n "[rng() % 14]); break;
+        default: s.insert(at, s.substr(rng() % s.size(), rng() % 20)); break;
+      }
+      if (s.empty()) s = " ";
+    }
+    const auto r = compile(s);
+    CHECK((r.program == nullptr) == !r.diagnostics.empty());
+    if (r.program) {
+      ++compiled;
+      const std::string f = formatProgram(*r.program);
+      const auto again = compile(f);
+      REQUIRE(again.program != nullptr);
+      CHECK_EQ(formatProgram(*again.program), f);
+      CHECK(again.program->grid.cells() == r.program->grid.cells());
+    }
+  }
+  CHECK(compiled > 100);
+}
+
+TEST(source, documented_opcode_table) {
+  std::ifstream f(HELIX_SOURCE_DIR "/docs/language.md");
+  const std::string doc((std::istreambuf_iterator<char>(f)), {});
+  REQUIRE(!doc.empty());
+  for (uint16_t id = 0; id < 100; ++id) {
+    const auto* info = opcodeInfo(id);
+    REQUIRE(info != nullptr);
+    const size_t at = doc.find("| " + std::to_string(id) + " | `");
+    REQUIRE(at != std::string::npos);
+    const std::string row = doc.substr(at, doc.find('\n', at) - at);
+    if (row.find(info->description) == std::string::npos) check::fail(__FILE__, __LINE__, "docs/language.md is out of date for opcode " + std::to_string(id));
+  }
+}

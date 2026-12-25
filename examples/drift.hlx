@@ -1,0 +1,6 @@
+helix 0.1
+size 12 1
+walker A 0 0 E RELATIVE
+grid {
+  WAIT(1) . . . . . . . . . . .
+}

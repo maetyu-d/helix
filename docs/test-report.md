@@ -1,0 +1,106 @@
+# Test report
+
+Revision 0.1.0, 25 December 2026. Apple M1, 8 cores, 16 GB, macOS 26.4, Apple clang 21, CMake 4.3, Qt 6.8.3.
+
+## Results
+
+| Run | Result |
+|---|---|
+| Release, clean copy, warnings as errors | 12 of 12 CTest suites passed |
+| Address and undefined-behaviour sanitisers, headless | 12 of 12 passed |
+| Release with editor | 13 of 13 passed |
+| Editor cases, address and undefined-behaviour sanitisers | 19 of 19 passed, each in its own process |
+| Editor cases, thread sanitiser | 19 of 19 passed, no races reported. The Qt kit itself is not instrumented |
+| `cmake --install` with editor | Installed app started with its own Qt, signature valid |
+| `cpack`, headless | Archive holds the CLI, docs and examples |
+
+The headless suites contain 136 cases. Every conformance case A01-D01 and T01-T04 has a test. All 100 opcodes execute.
+
+Source, OSC, SynthDef and snapshot decoding get bounded random-input tests with fixed seeds. No coverage-guided fuzzer has been run. The reference traces were recorded by HELIX itself, so they detect changes but do not independently prove correctness.
+
+## SuperCollider coverage
+
+| Coverage | Status |
+|---|---|
+| Fake server and fake clock: handshake, timeouts, delayed and lost replies, voices, pause, reconnect, cleanup | Automated, passing |
+| Real UDP between two local sockets, 60 KiB datagram | Automated, passing |
+| Live scsynth, command line | Run by hand on 2026-12-25, passing. See [below](#live-scsynth) |
+| Live scsynth, editor | Run by hand on 2026-12-25, passing after two display fixes. See [below](#live-scsynth) |
+
+## Benchmark
+
+256 x 256 grid, 64 walkers, release build, headless (`helix_bench`). One run on the computer above, with other work in progress.
+
+| Measure | Value |
+|---|---|
+| Compile source | 21 ms |
+| Run 832,970 instructions over 723 ticks | 211 ms (254 ns each) |
+| Snapshot, 6.5 MB | 226 ms |
+| Peak memory of the whole process | 113 MB |
+
+All 64 walkers of this random program end in a fault by tick 723, so it is a load test and not a musical one.
+
+## Feature checklist
+
+| Stage | State |
+|---|---|
+| 1 Parser, writer, CLI | Done |
+| 2 Bytecode, stack, movement, debugger | Done |
+| 3 Tuning, colours, regions, logical time | Done |
+| 4 Mutable cells and transforms | Done |
+| 5 Scheduler, messages, barriers, collisions, snapshots | Done |
+| 6 OSC adapter and voice manager | Done. Fake-server suite passes, live command-line test passed separately |
+| 7 Editor and document workflow | Done, see limitations |
+| 8 Packaging and documentation | Done on macOS with Apple silicon only |
+
+## Known limitations
+
+- The live tests cover one simple gated definition. One-shots, a server that dies during playback, and heavy load are covered only by the fake server.
+- Windows, Linux and Intel Macs are untested. The `vs2022` preset and Windows socket code have never been compiled.
+- The editor's Connect dialog has no automated test.
+- Editor tests use Qt's offscreen platform. On native macOS only launching and drawing were checked, not keyboard use or VoiceOver.
+- The macOS app has an ad hoc signature and is not notarised, so other Macs will block it at first.
+- The app has no icon and is not registered for `.hlx` files.
+- A long instruction is shortened in its cell. The Cell panel shows it in full.
+- Snapshots are available through the CLI, not the editor.
+
+## Live scsynth
+
+Run by hand on 2026-12-25. It is not part of CTest.
+
+| Item | Value |
+|---|---|
+| Server | scsynth 3.14.1, macOS, 48 kHz, `-u 57110 -B 127.0.0.1 -R 0 -D 0 -i 0 -o 2` |
+| Definition | `helix_live_test`, a gated sine written for this test with the user's approval. Source and compiled file in `examples/live` |
+| Command | `build/release/helix run examples/live/live.hlx --sc 127.0.0.1:57110 --until 7680` |
+
+A second OSC client recorded the server's own notifications and read back each synth's controls.
+
+| Check | Outcome |
+|---|---|
+| Handshake, definition load, private group | Passed |
+| Pitch | 220, 330, 247.5 and 220 Hz, as expected |
+| Live control | Held note's `amp` went from 0.05 to 0.08 |
+| Release | Every synth freed itself after its gate closed |
+| Late bundles | 0 |
+| Normal finish | HELIX's group and synths gone, the other client's group untouched |
+| Ctrl+C during the held note | Same cleanup |
+
+After Ctrl+C the server logged one `/n_set Node not found`. This fits a control change already queued on the server when its synth was freed. It is harmless, and HELIX never sends `/clearSched`.
+
+The user confirmed hearing the notes through the built-in speakers on a repeat run the same day. The sound was not recorded or measured.
+
+### Editor
+
+Run by hand the same day against the same kind of server, with a looping version of the piece. The menus, dialog and cell inspector were driven through macOS accessibility, and the server's notifications were recorded as above.
+
+| Check | Outcome |
+|---|---|
+| Opening the document | Silent, no connection |
+| Server > Connect | Connected, no sound |
+| Play | 220 and 330 Hz alternating, as written |
+| Changing `FIFTH(1)` to `FIFTH(2)` while playing | Took effect without stopping, pitches as expected |
+| Pause and resume | Silent at once, then the rest of the interrupted note |
+| Reset, disconnect while playing, close the window while playing | HELIX's group and synths gone each time, the other client's group untouched |
+
+The test found two display faults, both fixed: the strip kept an old synth count while stopped, and the "Connected" message stayed after disconnecting. `editor.server_strip_follows_the_server_while_stopped` covers both, and also a server that stops replying.

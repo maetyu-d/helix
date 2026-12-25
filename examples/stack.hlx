@@ -1,0 +1,9 @@
+helix 0.1
+size 6 4
+walker A 0 0 E FREE
+grid {
+  > 2 3 + : v
+  . . . . . *
+  . . . . . v
+  @ . . . . <
+}

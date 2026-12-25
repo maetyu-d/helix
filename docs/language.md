@@ -1,0 +1,203 @@
+# HELIX 0.1 language
+
+A program is a grid of cells. Walkers move across it, execute one cell at a time and turn position and colour into pitch in stacked fifths.
+
+## File
+
+UTF-8 text, LF or CRLF, up to 16 MiB. Keywords are case-sensitive. Blank lines and `//` comments are ignored outside quoted strings.
+
+```text
+helix 0.1
+size 12 1
+walker A 0 0 E RELATIVE
+grid {
+  WAIT(1) . . . . . . . . . . .
+}
+```
+
+`size` and `grid` are required, as is at least one walker. The grid needs exactly the declared rows and columns.
+
+| Declaration | Meaning | Default |
+|---|---|---|
+| `size W H` | 1-1024 each | required |
+| `origin X Y` | Cell where F and O are zero | `0 0` |
+| `root HZ` | 1-20000 | `440` |
+| `bpm N` | 1-999, up to three fractional digits | `120` |
+| `ppqn N` | Ticks per quarter note, 1-15360 | `960` |
+| `seed N` | Unsigned 32-bit | `1` |
+| `boundary wrap` or `wall` | Edge behaviour | `wrap` |
+| `collision NAME` | `PASS BOUNCE SWAP CROSS FUSE SPLIT MUTATE` | `PASS` |
+| `barrier NAME N` | `SYNC` group of 1-128 walkers | |
+| `walker NAME X Y DIR MODE [INSTRUMENT]` | IDs start at 1 in declaration order | |
+| `instrument ...` | See [supercollider.md](supercollider.md) | |
+
+Directions are `E SE S SW W NW N NE`, numbered 0-7 clockwise. x grows east and y grows south.
+
+## Cells
+
+A cell holds an instruction, a colour and a signed 32-bit value. Cells are separated by spaces or tabs.
+
+- `+` is a grey cell with value 0.
+- `[3.1,-7].` is a dot with hue 3, lightness 1 and value -7.
+- `[grey,5]WAIT(1)`, `[white].` and `[black].` name the other colours. White and black cells hold only a dot with value 0.
+
+Hues are 0-11, lightness is 0-2. A black cell is an obstacle. Parenthesised arguments may contain spaces but not line breaks.
+
+`helix fmt` writes the canonical form. It keeps comments and declaration order, and drops blank lines.
+
+## Execution
+
+A walker executes its cell, moves one step in its heading, then processes the colour it lands on. `PLAY`, `WAIT` and `REST` act at the old cell, move, then sleep at the new one. At an obstacle it tries the headings clockwise and keeps the first that is open. If all eight are blocked it parks until the grid changes.
+
+Walkers awake at the same tick run in rounds. Within a round each sees the grid as it was when the round began, plus its own writes. Writes then land in ascending walker ID, so the highest ID wins a contested cell. Children, messages and resumed walkers take effect in the next round of the same tick.
+
+### Pitch
+
+`F` counts fifths and `O` counts octaves from the root. Hz is `root * 2^(O + frac(F * log2(3/2)))`, so a horizontal step is a pure fifth folded into one octave and a vertical step is an octave. Twelve fifths do not return to the start: the 23.46 cent comma stays unless `TEMPER` removes it.
+
+| Mode | F and O |
+|---|---|
+| `ABSOLUTE` | Cell position relative to the origin, plus offsets |
+| `RELATIVE` | Offsets only, updated by every step |
+| `FREE` | Offsets only, steps change nothing |
+
+`DRIFT(1)` is the initial state: crossing a wrapped edge keeps counting. `DRIFT(0)` uses the real coordinate difference at the edge instead.
+
+### Colour
+
+Entering a chromatic cell from another chromatic colour causes a transition. White keeps the previous colour and grey clears it. The hue change H runs 0-11, lightness change is taken modulo 3.
+
+| Lightness change | Effect |
+|---|---|
+| 0 | Add H fifths, folded to -5..6 |
+| 1 | Push raw H |
+| 2 | Pop M, add folded H times M fifths |
+
+Regions are four-connected areas of one colour, measured without wrapping. Region visits count entries by the walker that asks.
+
+### Expressions
+
+Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:`, `|| && | ^ &`, equality, comparison, shifts, `+ - * / %`, unary `+ - ! ~`. Decimal and `0x` literals. Division by zero gives 0 and a `DIV_ZERO` warning. At most 64 levels deep and 256 operations.
+
+| Name | Value |
+|---|---|
+| `t n s` | Tick, PLAY and HOLD starts so far, instructions completed |
+| `x y W H k d` | Column, row, width, height, walker ID, direction |
+| `f o` | Effective fifth and octave |
+| `h b v` | Hue and lightness (-1 if achromatic), stored value |
+| `r0` to `r15` | Registers |
+| `a` or `area`, `width height edge cx cy visits` | Properties of the connected same-colour region |
+| `cell(X,Y) hue(X,Y) light(X,Y) op(X,Y) visits(X,Y)` | Value, hue, lightness, opcode ID, own landing count |
+
+## Opcodes
+
+Generated from `include/helix/opcodes.def`, which the parser and debugger also use. IDs are frozen. `i` installs only opcodes without operands.
+
+| ID | Spelling | Action |
+|---|---|---|
+| 0 | `.` | No operation |
+| 1 | `>` | Set direction east |
+| 2 | `↘` | Set direction south-east |
+| 3 | `v` | Set direction south |
+| 4 | `↙` | Set direction south-west |
+| 5 | `<` | Set direction west |
+| 6 | `↖` | Set direction north-west |
+| 7 | `^` | Set direction north |
+| 8 | `↗` | Set direction north-east |
+| 9 | `@` | Terminate, no movement |
+| 10 | `0` | Push 0 |
+| 11 | `1` | Push 1 |
+| 12 | `2` | Push 2 |
+| 13 | `3` | Push 3 |
+| 14 | `4` | Push 4 |
+| 15 | `5` | Push 5 |
+| 16 | `6` | Push 6 |
+| 17 | `7` | Push 7 |
+| 18 | `8` | Push 8 |
+| 19 | `9` | Push 9 |
+| 20 | `!` | Logical negation of pop |
+| 21 | `#` | Two unit moves, skip the intermediate opcode |
+| 22 | `$` | Drop top |
+| 23 | `%` | Pop right then left, push remainder |
+| 24 | `&` | Pop right then left, push bitwise AND |
+| 25 | `*` | Pop right then left, push product |
+| 26 | `+` | Pop right then left, push sum |
+| 27 | `-` | Pop right then left, push difference |
+| 28 | `/` | Reflect heading (dx,dy) to (-dy,-dx) |
+| 29 | `:` | Duplicate top |
+| 30 | `=` | Pop right then left, push equality |
+| 31 | `?` | Heading becomes next random word modulo 8 |
+| 32 | `ANCHOR` | Save effective F,O and orientation |
+| 33 | `BR(dir, dir)` | Pop, zero takes the first heading, otherwise the second |
+| 34 | `BROADCAST(expr)` | Send one word to every other surviving round-start walker |
+| 35 | `COMMA` | Push trunc(F/12) |
+| 36 | `COPY(expr, expr, expr, expr, expr, expr)` | Copy rectangle x,y,w,h to X,Y |
+| 37 | `D` | Pop right then left, push quotient |
+| 38 | `DILATE(expr, expr, expr, expr)` | One simultaneous four-neighbour dilation |
+| 39 | `DISTANCE(expr)` | Push other.F-self.F then other.O-self.O |
+| 40 | `DRIFT(expr)` | Nonzero enables unwrapped motion |
+| 41 | `ERODE(expr, expr, expr, expr)` | One simultaneous four-neighbour erosion |
+| 42 | `{expr}` | Push the result of a braced expression |
+| 43 | `FIFTH(expr)` | Add orientation*q fifths |
+| 44 | `FLOOD(expr, expr, expr, expr)` | Recolour the component at x,y to Hue,B |
+| 45 | `FORK(dir)` | Clone this walker in a literal direction |
+| 46 | `G` | Pop right then left, push greater-than |
+| 47 | `HOLD` | Start a gated voice until RELEASE |
+| 48 | `INST(instrument)` | Select a declared instrument |
+| 49 | `INTERLEAVE(expr, expr, expr, expr, expr, expr, expr)` | Interleave two rectangles into the first location |
+| 50 | `INV` | Negate orientation |
+| 51 | `INVERT(expr, expr, expr, expr)` | Map chromatic cells to (11-hue,2-lightness) |
+| 52 | `J` | Pop y then x, land directly |
+| 53 | `JOIN(expr)` | Resume after the target walker ends |
+| 54 | `KILL(expr)` | Terminate a walker at commit |
+| 55 | `L` | Turn 90 degrees anticlockwise |
+| 56 | `MERGE(expr)` | Fuse a walker into the caller at commit |
+| 57 | `MIRRORX(expr, expr, expr, expr)` | Reverse columns |
+| 58 | `MIRRORY(expr, expr, expr, expr)` | Reverse rows |
+| 59 | `MOVE(expr, expr, expr, expr, expr, expr)` | Move rectangle x,y,w,h to X,Y |
+| 60 | `O` | Pop right then left, push bitwise OR |
+| 61 | `OCT(expr)` | Add q octaves |
+| 62 | `PLAY(expr?)` | Start a voice and advance dt, default PPQN |
+| 63 | `R` | Turn 90 degrees clockwise |
+| 64 | `RECV` | Pop inbox front onto stack or block |
+| 65 | `RELEASE` | Release all held voices of this walker |
+| 66 | `REST(expr)` | Advance dt without triggering |
+| 67 | `RETURN` | Restore the anchor |
+| 68 | `ROLLX(expr, expr, expr, expr, expr)` | Cyclic right shift by q |
+| 69 | `ROLLY(expr, expr, expr, expr, expr)` | Cyclic down shift by q |
+| 70 | `ROOT` | Set effective F,O to zero |
+| 71 | `ROTATE(expr, expr, expr, expr, expr)` | Clockwise q quarter turns |
+| 72 | `S` | Exchange top two |
+| 73 | `SEND(param, expr)` | Adjust active held voices of the selected instrument |
+| 74 | `SET(param, expr)` | Store a clamped control value in the current bank |
+| 75 | `SHUFFLE(expr, expr, expr, expr)` | Row-major Fisher-Yates |
+| 76 | `SPAWN(expr, expr, dir)` | Create a fresh walker at X,Y |
+| 77 | `STORE(expr, expr)` | Write a register |
+| 78 | `SYNC(barrier)` | Wait at a declared barrier |
+| 79 | `TEMPER` | Remove whole commas from F |
+| 80 | `TILE(expr, expr, expr, expr, expr, expr, expr, expr)` | Fill X,Y,W2,H2 with the source tile |
+| 81 | `TRACE(expr)` | Emit a debug record |
+| 82 | `TRANSPOSE(expr, expr, expr, expr)` | Map (i,j) to (j,i) |
+| 83 | `U` | Reverse heading |
+| 84 | `WAIT(expr)` | Advance dt without triggering |
+| 85 | `X` | Pop right then left, push bitwise XOR |
+| 86 | `XOR(expr, expr, expr, expr, expr, expr)` | XOR source values into X,Y |
+| 87 | `\` | Reflect heading (dx,dy) to (dy,dx) |
+| 88 | `_` | Pop, zero east, otherwise west |
+| 89 | `c` | sx sy dx dy: copy a complete cell |
+| 90 | `e` | x y: replace with a grey dot |
+| 91 | `g` | x y: push the stored value |
+| 92 | `h` | x y hue: set hue modulo 12 |
+| 93 | `i` | x y opcode: install an operand-free opcode |
+| 94 | `l` | x y lightness: set lightness modulo 3 |
+| 95 | `m` | sx sy dx dy: move a complete cell |
+| 96 | `p` | x y value: replace the value |
+| 97 | `w` | sx sy dx dy: swap complete cells |
+| 98 | `\|` | Pop, zero south, otherwise north |
+| 99 | `~` | Bitwise complement of pop |
+
+`STOP` is accepted for `@`, and the arrows `→ ↓ ← ↑` for `> v < ^`. Rectangle calls start with x, y, w, h.
+
+## Limits
+
+Per tick: 4096 instructions per walker, 1024 rounds, 4194304 bulk cell visits, 8192 events, 128 walkers. Exceeding any of them stops the session and discards the open tick, so a loop needs a `WAIT`, `REST` or `PLAY`. Stacks and inboxes hold 1024 words, and overflowing either faults its owner.

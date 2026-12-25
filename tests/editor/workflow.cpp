@@ -1,0 +1,510 @@
+// Drives the real main window through key events. ctest runs it on the offscreen platform.
+// HELIX_SHOTS=DIR also saves a picture of every view.
+#include <QAction>
+#include <QApplication>
+#include <QClipboard>
+#include <QComboBox>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenuBar>
+#include <QPlainTextEdit>
+#include <QSpinBox>
+#include <QTabWidget>
+#include <QTableWidget>
+#include <QTemporaryDir>
+#include <QtTest/QTest>
+#include <atomic>
+#include <deque>
+#include <iostream>
+
+#include "../check.hpp"
+#include "mainwindow.hpp"
+
+using namespace helix;
+using namespace helix::editor;
+
+inline std::ostream& operator<<(std::ostream& o, const QString& s) { return o << s.toStdString(); }
+
+namespace {
+
+const QString kExamples = QStringLiteral(HELIX_SOURCE_DIR "/examples/");
+
+struct Rig {
+  MainWindow w;
+  int asked = 0;
+  bool allow = false;
+  explicit Rig(const QString& source = {}) {
+    w.confirmDiscard = [this] { ++asked; return allow; };
+    w.show();
+    w.activateWindow();
+    // A native desktop may refuse focus to a background process. Pictures still work there.
+    const bool active = QTest::qWaitForWindowActive(&w, 2000);
+    REQUIRE(active || QGuiApplication::platformName() != QStringLiteral("offscreen"));
+    if (!source.isEmpty()) load(source);
+    w.canvas().setFocus();
+    QCoreApplication::processEvents();
+  }
+  void load(const QString& source) {
+    QTemporaryDir dir;
+    const QString path = dir.filePath("t.hlx");
+    QFile f(path);
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    f.write(source.toUtf8());
+    f.close();
+    REQUIRE(w.openFile(path));
+    REQUIRE(w.document().program() != nullptr);
+  }
+  template <class T> T* get(const char* name) { T* t = w.findChild<T*>(QLatin1String(name)); REQUIRE(t != nullptr); return t; }
+  QString label(const char* name) { return get<QLabel>(name)->text(); }
+  void key(Qt::Key k, Qt::KeyboardModifiers m = Qt::NoModifier) {
+    QWidget* f = QApplication::focusWidget();
+    QTest::keyClick(f != nullptr ? f : &w, k, m);
+  }
+  void type(const char* s) { QTest::keyClicks(QApplication::focusWidget(), QLatin1String(s)); }
+  template <class F> bool until(F f, int ms = 4000) { return QTest::qWaitFor([&] { return f(); }, ms); }
+  MachineState machine() { return *w.engine().state().machine; }
+  uint64_t steps() { return w.engine().state().machine->totals.instructions; }
+  // Runs one keyboard step and waits for its result.
+  void step() {
+    const uint64_t before = steps();
+    key(Qt::Key_Return);
+    REQUIRE(until([&] { return steps() == before + 1; }));
+  }
+  QString cell(int x, int y) { return QString::fromStdString(w.document().cellText(x, y)); }
+};
+
+QString grid(const char* header, const char* rows) { return QStringLiteral("helix 0.1\n") + QLatin1String(header) + QStringLiteral("grid {\n") + QLatin1String(rows) + QStringLiteral("}\n"); }
+
+}  // namespace
+
+TEST(editor, view_keys_and_focus) {
+  Rig r;
+  Canvas& c = r.w.canvas();
+  CHECK(c.hasFocus());
+  CHECK(c.view() == View::Colour);
+  for (int i = 1; i <= 7; ++i) {
+    r.key(Qt::Key_Tab);
+    CHECK_EQ(static_cast<int>(c.view()), (static_cast<int>(View::Colour) + i) % 7);
+    CHECK(c.hasFocus());
+  }
+  const int size = c.cellSize();
+  r.key(Qt::Key_Equal);
+  CHECK(c.cellSize() > size);
+  r.key(Qt::Key_Minus);
+  CHECK_EQ(c.cellSize(), size);
+  auto* panels = r.get<QTabWidget>("panels");
+  r.key(Qt::Key_H);
+  CHECK(!panels->isVisible());
+  r.key(Qt::Key_H);
+  CHECK(panels->isVisible());
+  r.key(Qt::Key_Tab, Qt::ShiftModifier);
+  CHECK(!c.hasFocus());
+  r.key(Qt::Key_F6);
+  CHECK(c.hasFocus());
+  r.key(Qt::Key_Right, Qt::ControlModifier);
+  r.key(Qt::Key_Down, Qt::ControlModifier);
+  CHECK(c.cursorCell() == QPoint(1, 1));
+  r.key(Qt::Key_Right, Qt::ShiftModifier);
+  CHECK(c.selection() == QRect(1, 1, 2, 1));
+}
+
+TEST(editor, text_entry_suppresses_shortcuts) {
+  Rig r;
+  const View view = r.w.canvas().view();
+  const QString before = r.w.document().source();
+  r.key(Qt::Key_F2);
+  auto* field = r.get<QLineEdit>("instruction");
+  REQUIRE(field->hasFocus());
+  r.type("rnhqe=- ");
+  CHECK_EQ(field->text(), QStringLiteral("rnhqe=- "));
+  CHECK_EQ(r.asked, 0);
+  CHECK(r.w.canvas().view() == view);
+  CHECK(r.get<QTabWidget>("panels")->isVisible());
+  CHECK_EQ(r.w.document().source(), before);
+  QTest::qWait(80);
+  CHECK_EQ(r.steps(), uint64_t{0});
+  r.key(Qt::Key_Escape);
+  CHECK(r.w.canvas().hasFocus());
+}
+
+TEST(editor, keyboard_edit_and_undo) {
+  Rig r(grid("size 4 2\n// kept\nwalker A 0 0 E FREE\n", "  1 2 3 4\n  . . . .\n"));
+  const QString before = r.w.document().source();
+  r.key(Qt::Key_Right, Qt::ControlModifier);
+  r.key(Qt::Key_F2);
+  r.type("WAIT(1+2)");
+  r.key(Qt::Key_Return);
+  CHECK(r.w.canvas().hasFocus());
+  CHECK_EQ(r.cell(1, 0), QStringLiteral("WAIT(1+2)"));
+  CHECK(r.w.document().source().contains(QStringLiteral("// kept")));
+  CHECK(r.w.document().isModified());
+  r.key(Qt::Key_Z, Qt::ControlModifier);
+  CHECK_EQ(r.w.document().source(), before);
+  CHECK_EQ(r.cell(1, 0), QStringLiteral("2"));
+  QTest::keySequence(QApplication::focusWidget(), QKeySequence(QKeySequence::Redo));
+  CHECK_EQ(r.cell(1, 0), QStringLiteral("WAIT(1+2)"));
+  r.key(Qt::Key_Delete);
+  CHECK_EQ(r.cell(1, 0), QStringLiteral("."));
+  QTest::qWait(60);
+  CHECK_EQ(r.steps(), uint64_t{0});  // Return in a field commits the cell and does not step
+  // A rejected instruction changes nothing and says why.
+  r.key(Qt::Key_F2);
+  r.type("WAIT(1+");
+  r.key(Qt::Key_Return);
+  CHECK_EQ(r.cell(1, 0), QStringLiteral("."));
+  CHECK(!r.label("notice").isEmpty());
+}
+
+TEST(editor, colour_entry) {
+  Rig r(grid("size 4 1\nwalker A 0 0 E FREE\n", "  1 . . .\n"));
+  r.get<QComboBox>("kind")->setCurrentIndex(0);
+  r.get<QSpinBox>("hue")->setValue(7);
+  r.get<QSpinBox>("lightness")->setValue(2);
+  auto* field = r.get<QLineEdit>("instruction");
+  field->setFocus();
+  r.key(Qt::Key_Return);
+  CHECK_EQ(int{r.w.document().program()->grid.at(0, 0).colour}, 7 * 3 + 2);
+  auto* palette = r.get<QTableWidget>("palette");
+  palette->setCurrentCell(3, 1);
+  palette->setFocus();
+  r.w.canvas().setCursorCell({2, 0});
+  r.w.canvas().setCursorCell({3, 0}, true);
+  Q_EMIT palette->itemActivated(palette->item(3, 1));
+  CHECK_EQ(int{r.w.document().program()->grid.at(2, 0).colour}, 10);
+  CHECK_EQ(int{r.w.document().program()->grid.at(3, 0).colour}, 10);
+}
+
+TEST(editor, copy_paste_rotate) {
+  Rig r(grid("size 4 3\nwalker A 0 0 E FREE\n", "  1 > WAIT(7 + 1) .\n  3 v . .\n  . . . .\n"));
+  r.w.canvas().select(QRect(0, 0, 3, 1));
+  r.key(Qt::Key_C, Qt::ControlModifier);
+  r.w.canvas().setCursorCell({1, 2});
+  r.key(Qt::Key_V, Qt::ControlModifier);
+  CHECK_EQ(r.cell(1, 2), QStringLiteral("1"));
+  CHECK_EQ(r.cell(2, 2), QStringLiteral(">"));
+  CHECK_EQ(r.cell(3, 2), r.cell(2, 0));
+  r.key(Qt::Key_Z, Qt::ControlModifier);
+  CHECK_EQ(r.cell(1, 2) + r.cell(2, 2) + r.cell(3, 2), QStringLiteral("..."));
+  const QString before = r.w.document().source();
+  r.w.canvas().select(QRect(0, 0, 2, 2));
+  r.key(Qt::Key_E);
+  CHECK_EQ(r.cell(0, 0) + r.cell(1, 0) + r.cell(0, 1) + r.cell(1, 1), QStringLiteral("31<v"));
+  r.key(Qt::Key_Q);
+  CHECK_EQ(r.w.document().source(), before);
+  r.w.canvas().setCursorCell({3, 2});
+  r.key(Qt::Key_V, Qt::ControlModifier);  // three cells do not fit in one column
+  CHECK_EQ(r.w.document().source(), before);
+}
+
+TEST(editor, diagnostics_keep_last_good_program) {
+  Rig r(grid("size 2 1\nwalker A 0 0 E FREE\n", "  1 2\n"));
+  auto* source = r.get<QPlainTextEdit>("source");
+  const ProgramPtr good = r.w.document().program();
+  const QString text = source->toPlainText();
+  QTextCursor c(source->document());
+  c.setPosition(static_cast<int>(text.indexOf(QStringLiteral("1 2"))));
+  c.insertText(QStringLiteral("NOPE "));
+  auto* errors = r.get<QLabel>("errors");
+  REQUIRE(r.until([&] { return !errors->isHidden(); }));
+  CHECK(!errors->text().isEmpty());
+  CHECK(!source->extraSelections().isEmpty());
+  CHECK(r.w.document().program() == good);
+  r.key(Qt::Key_Delete);
+  CHECK(source->toPlainText().contains(QStringLiteral("NOPE")));
+  r.step();
+  CHECK_EQ(r.machine().walkers[0].stack.size(), size_t{1});
+  source->undo();
+  REQUIRE(r.until([&] { return errors->isHidden(); }));
+}
+
+TEST(editor, stepping_the_stack_fixture) {
+  Rig r;
+  REQUIRE(r.w.openFile(kExamples + "stack.hlx"));
+  for (int i = 0; i < 14; ++i) r.step();
+  const MachineState m = r.machine();
+  CHECK_EQ(m.walkers[0].stack.size(), size_t{1});
+  CHECK_EQ(int{m.walkers[0].stack.at(0)}, 25);
+  CHECK_EQ(m.walkers[0].x, 0);
+  CHECK_EQ(m.walkers[0].y, 3);
+  r.w.canvas().setView(View::State);
+  REQUIRE(r.until([&] { return r.get<QPlainTextEdit>("details")->toPlainText().contains(QStringLiteral("stack 1   25")); }));
+  CHECK(r.until([&] { return r.w.canvas().path().size() == 14; }));
+  r.key(Qt::Key_R);
+  REQUIRE(r.until([&] { return r.steps() == 0; }));
+  CHECK_EQ(r.w.canvas().path().size(), size_t{0});
+}
+
+TEST(editor, timestep_run_and_pause) {
+  Rig r;
+  REQUIRE(r.w.openFile(kExamples + "drift.hlx"));
+  r.key(Qt::Key_Return, Qt::ShiftModifier);
+  REQUIRE(r.until([&] { return r.steps() == 1; }));
+  r.key(Qt::Key_Return, Qt::ShiftModifier);
+  REQUIRE(r.until([&] { return r.steps() == 13; }));  // eleven dots and WAIT
+  CHECK_EQ(r.machine().walkers[0].x, 1);
+  r.key(Qt::Key_Space);
+  REQUIRE(r.until([&] { return r.steps() > 60; }));
+  CHECK_EQ(r.label("transport"), QStringLiteral("Playing"));
+  r.key(Qt::Key_Space);
+  REQUIRE(r.until([&] { return r.label("transport") == QStringLiteral("Stopped"); }));
+  QTest::qWait(60);
+  const uint64_t at = r.steps();
+  QTest::qWait(60);
+  CHECK_EQ(r.steps(), at);
+}
+
+TEST(editor, live_edit_keeps_position_and_logs_tick) {
+  Rig r(grid("size 4 1\nwalker A 0 0 E FREE\n", "  WAIT(1) . . .\n"));
+  r.key(Qt::Key_Return, Qt::ShiftModifier);
+  REQUIRE(r.until([&] { return r.steps() == 1; }));
+  const Walker before = r.machine().walkers[0];
+  r.w.canvas().setCursorCell({2, 0});
+  r.key(Qt::Key_F2);
+  r.type("5");
+  r.key(Qt::Key_Return);
+  REQUIRE(r.until([&] { return r.machine().edits.size() == 1; }));
+  const MachineState pending = r.machine();
+  CHECK_EQ(pending.walkers[0].x, before.x);
+  CHECK_EQ(pending.totals.instructions, uint64_t{1});
+  CHECK(pending.grid.at(2, 0).opcode == 0);  // not yet in effect
+  const uint64_t tick = pending.edits[0].tick;
+  const QString said = QStringLiteral("edit (2,0) 5 takes effect at tick %1").arg(tick);
+  REQUIRE(r.until([&] { return r.get<QPlainTextEdit>("log")->toPlainText().contains(said); }));
+  r.key(Qt::Key_Return, Qt::ShiftModifier);
+  REQUIRE(r.until([&] { return r.machine().edits.empty() && r.steps() > 1; }));
+  CHECK(r.machine().grid.at(2, 0).opcode != 0);
+  CHECK_EQ(r.machine().walkers[0].stack.size(), size_t{1});
+}
+
+TEST(editor, declaration_change_needs_reset) {
+  Rig r(grid("size 4 1\nwalker A 0 0 E FREE\n", "  WAIT(1) . . .\n"));
+  r.step();
+  auto* source = r.get<QPlainTextEdit>("source");
+  QTextCursor c(source->document());
+  c.setPosition(static_cast<int>(source->toPlainText().indexOf(QStringLiteral("walker"))));
+  c.insertText(QStringLiteral("bpm 90\n"));
+  REQUIRE(r.w.document().isCurrent());
+  CHECK(r.label("transport").contains(QStringLiteral("reset needed")));
+  QTest::qWait(60);
+  CHECK_EQ(r.steps(), uint64_t{1});
+  CHECK(r.w.engine().state().program->milliBpm != r.w.document().program()->milliBpm);
+  r.key(Qt::Key_R);
+  REQUIRE(r.until([&] { return r.w.engine().state().program == r.w.document().program(); }));
+  CHECK_EQ(r.steps(), uint64_t{0});
+}
+
+TEST(editor, breakpoints) {
+  Rig r(grid("size 4 1\nwalker A 0 0 E FREE\n", "  1 WAIT(1) 2 3\n"));
+  auto* table = r.get<QTableWidget>("breakpoints");
+  r.w.canvas().setCursorCell({2, 0});
+  r.key(Qt::Key_F9);
+  CHECK_EQ(table->rowCount(), 1);
+  r.key(Qt::Key_Space);
+  const auto broken = [&] {  // the engine itself has stopped, and the strip says so
+    const UiState s = r.w.engine().state();
+    return s.broke && s.transport == sc::Player::State::Stopped && r.label("transport") == QStringLiteral("Breakpoint");
+  };
+  REQUIRE(r.until(broken));
+  CHECK_EQ(r.machine().walkers[0].x, 2);  // paused before the fetch
+  CHECK_EQ(r.steps(), uint64_t{2});
+  r.key(Qt::Key_Space);  // passes the breakpoint once, then meets it one lap later
+  REQUIRE(r.until([&] { return broken() && r.steps() == 6; }));
+  CHECK_EQ(r.machine().walkers[0].x, 2);
+  // Any cell, walker 1, from the eleventh instruction on.
+  table->item(0, 1)->setText({});
+  table->item(0, 2)->setText(QStringLiteral("1"));
+  table->item(0, 3)->setText(QStringLiteral("n>=0 && s>=11"));
+  r.key(Qt::Key_Space);
+  REQUIRE(r.until([&] { return broken() && r.steps() >= 10; }));
+  CHECK_EQ(r.machine().walkers[0].executed, decltype(Walker::executed){11});
+  table->item(0, 2)->setText(QStringLiteral("9"));  // another walker never matches
+  r.key(Qt::Key_Space);
+  REQUIRE(r.until([&] { return r.steps() > 30; }));
+  r.key(Qt::Key_Space);
+}
+
+TEST(editor, save_reopen_and_export) {
+  QTemporaryDir dir;
+  Rig r;
+  const QByteArray bytes = "helix 0.1\r\n// two  spaces\r\nsize 2 1\r\nwalker A 0 0 E FREE\r\ngrid {\r\n  1   2\r\n}\r\n";
+  const QString path = dir.filePath("a.hlx");
+  { QFile f(path); REQUIRE(f.open(QIODevice::WriteOnly)); f.write(bytes); }
+  REQUIRE(r.w.openFile(path));
+  REQUIRE(r.w.saveTo(path));
+  { QFile f(path); REQUIRE(f.open(QIODevice::ReadOnly)); CHECK(f.readAll() == bytes); }
+  r.w.canvas().setCursorCell({0, 0});
+  r.key(Qt::Key_Delete);
+  CHECK(r.w.document().isModified());
+  CHECK(!r.w.saveTo(dir.filePath("missing/a.hlx")));
+  CHECK(r.w.document().isModified());
+  r.key(Qt::Key_S, Qt::ControlModifier);
+  CHECK(!r.w.document().isModified());
+  Rig again;
+  REQUIRE(again.w.openFile(path));
+  CHECK_EQ(again.w.document().source(), r.w.document().source());
+  CHECK_EQ(again.cell(0, 0) + again.cell(1, 0), QStringLiteral(".2"));
+  const QString out = dir.filePath("e.hlx");
+  again.w.exportTo(out);
+  REQUIRE(again.until([&] { return QFile::exists(out); }));
+  CHECK(again.w.openFile(out));
+  CHECK_EQ(QDir(dir.path()).entryList(QDir::Files).size(), qsizetype{2});  // no temporary files left
+}
+
+TEST(editor, new_document_guard) {
+  Rig r(grid("size 2 1\nwalker A 0 0 E FREE\n", "  1 2\n"));
+  r.key(Qt::Key_Delete);
+  const QString edited = r.w.document().source();
+  r.key(Qt::Key_N);
+  CHECK_EQ(r.asked, 1);
+  CHECK_EQ(r.w.document().source(), edited);
+  CHECK(!r.w.close());
+  CHECK_EQ(r.asked, 2);
+  r.allow = true;
+  r.key(Qt::Key_N);
+  CHECK_EQ(r.w.document().program()->width, 32);
+  CHECK(!r.w.document().isModified());
+  r.key(Qt::Key_N);  // unchanged, so there is nothing to ask
+  CHECK_EQ(r.asked, 3);
+}
+
+TEST(editor, broken_document_never_runs_the_previous_one) {
+  Rig r(grid("size 2 1\nwalker A 0 0 E FREE\n", "  1 2\n"));
+  QTemporaryDir dir;
+  const QString path = dir.filePath("bad.hlx");
+  { QFile f(path); REQUIRE(f.open(QIODevice::WriteOnly)); f.write("helix 0.1\nsize 2 1\n"); }
+  REQUIRE(r.w.openFile(path));
+  CHECK(r.w.document().program() == nullptr);
+  for (Qt::Key k : {Qt::Key_Space, Qt::Key_Return, Qt::Key_R, Qt::Key_Delete, Qt::Key_Q, Qt::Key_F2}) r.key(k);
+  r.w.canvas().setFocus();
+  for (int i = 0; i < 7; ++i) { r.key(Qt::Key_Tab); r.w.canvas().grab(); }
+  QTest::qWait(80);
+  CHECK_EQ(r.steps(), uint64_t{0});
+}
+
+TEST(editor, opening_is_silent) {
+  Rig r;
+  REQUIRE(r.w.openFile(kExamples + "drift.hlx"));
+  QTest::qWait(100);
+  const UiState s = r.w.engine().state();
+  CHECK(!s.connected);
+  CHECK(s.transport == sc::Player::State::Stopped);
+  CHECK_EQ(s.machine->totals.instructions, uint64_t{0});
+}
+
+// Answers the handshake and reports whatever synth count the test sets.
+struct ScriptedServer final : sc::Transport {
+  struct Control { std::atomic<int32_t> synths{0}; std::atomic<bool> dead{false}; };
+  std::shared_ptr<Control> control;
+  std::deque<sc::Bytes> replies;
+  explicit ScriptedServer(std::shared_ptr<Control> c) : control(std::move(c)) {}
+  void reply(const sc::OscMessage& m) { replies.push_back(sc::encodeMessage(m)); }
+  bool send(std::span<const uint8_t> datagram) override {
+    if (control->dead) return true;
+    const auto packet = sc::decodePacket(datagram);
+    if (!packet) return true;
+    for (const sc::OscMessage& m : packet->messages) {
+      if (m.address == "/status") reply({"/status.reply", {int32_t{1}, int32_t{0}, control->synths.load(), int32_t{2}, int32_t{0}, 0.1f, 0.2f, 48000.0, 48000.0}});
+      else if (m.address == "/notify" && m.integer(0) == 1) reply({"/done", {std::string("/notify"), int32_t{1}, int32_t{32}}});
+      else if (m.address == "/version") reply({"/version.reply", {std::string("scripted"), int32_t{1}, int32_t{2}, std::string(".3")}});
+      else if (m.address == "/sync") reply({"/synced", {m.integer(0).value_or(0)}});
+    }
+    return true;
+  }
+  std::optional<sc::Bytes> receive(uint64_t) override {
+    if (replies.empty()) return std::nullopt;
+    auto first = std::move(replies.front());
+    replies.pop_front();
+    return first;
+  }
+};
+
+TEST(editor, server_strip_follows_the_server_while_stopped) {
+  Rig r;
+  REQUIRE(r.w.openFile(kExamples + "drift.hlx"));
+  const auto control = std::make_shared<ScriptedServer::Control>();
+  control->synths = 2;
+  r.w.engine().connectServer(std::make_unique<ScriptedServer>(control), {});
+  REQUIRE(r.until([&] { return r.label("server").contains("2 synths"); }));
+  control->synths = 0;
+  CHECK(r.until([&] { return r.label("server").contains("0 synths"); }));
+  r.w.engine().disconnectServer();
+  CHECK(r.until([&] { return r.label("server").contains("no server"); }));
+  CHECK(r.until([&] { return r.label("notice") == QStringLiteral("Disconnected"); }));
+  r.w.engine().connectServer(std::make_unique<ScriptedServer>(control), {});
+  REQUIRE(r.until([&] { return r.label("server").contains("0 synths"); }));
+  control->dead = true;
+  CHECK(r.until([&] { return r.label("server").contains("no server"); }, 10000));
+}
+
+TEST(editor, every_action_is_in_a_menu) {
+  Rig r;
+  QStringList names;
+  for (QAction* m : r.w.menuBar()->actions())
+    for (QAction* a : m->menu()->actions()) names << a->text().remove(QLatin1Char('&'));
+  const QString all = names.join(QLatin1Char('\n'));
+  for (const char* key : {"(Space)", "(Return)", "(Shift+Return)", "(=)", "(-)", "(Q)", "(E)", "(Tab)", "(H)", "(R)", "(N)", "(F2)", "(Delete)"})
+    CHECK(all.contains(QLatin1String(key)));
+}
+
+TEST(editor, views_paint) {
+  Rig r;
+  const QString shots = qEnvironmentVariable("HELIX_SHOTS");
+  REQUIRE(r.w.openFile(QStringLiteral(HELIX_SOURCE_DIR "/tests/golden/ensemble.hlx")));
+  r.w.canvas().setCursorCell({3, 1});
+  r.key(Qt::Key_F9);
+  for (int i = 0; i < 40; ++i) {
+    const uint64_t before = r.steps();
+    r.key(Qt::Key_Return);
+    if (!r.until([&] { return r.steps() != before; }, 500)) break;
+  }
+  std::vector<QImage> seen;
+  for (int i = 0; i < 7; ++i) {
+    r.w.canvas().setView(static_cast<View>(i));
+    QTest::qWait(30);
+    const QImage image = r.w.canvas().grab().toImage();
+    for (const QImage& other : seen) CHECK(!(image == other));
+    seen.push_back(image);
+    if (!shots.isEmpty()) CHECK(r.w.grab().save(QDir(shots).filePath(viewName(static_cast<View>(i)) + ".png")));
+  }
+}
+
+TEST(editor, large_grid) {
+  QString rows;
+  for (int y = 0; y < 256; ++y) rows += QStringLiteral("  ") + QStringLiteral("[3.1,1]+ ").repeated(256).trimmed() + QLatin1Char('\n');
+  Rig r(QStringLiteral("helix 0.1\nsize 256 256\nwalker A 0 0 E FREE\ngrid {\n") + rows + QStringLiteral("}\n"));
+  Canvas& c = r.w.canvas();
+  QElapsedTimer t;
+  t.start();
+  for (int i = 0; i < 10; ++i) c.grab();
+  std::printf("    paint at 40 px cells: %.1f ms\n", static_cast<double>(t.elapsed()) / 10);
+  c.zoom(-20);
+  t.restart();
+  for (int i = 0; i < 10; ++i) c.grab();
+  std::printf("    paint at 6 px cells: %.1f ms\n", static_cast<double>(t.elapsed()) / 10);
+  c.setCursorCell({255, 255});
+  t.restart();
+  r.key(Qt::Key_Delete);
+  std::printf("    one grid edit: %lld ms\n", static_cast<long long>(t.elapsed()));
+  CHECK_EQ(r.cell(255, 255), QStringLiteral("."));
+}
+
+int main(int argc, char** argv) {
+  QApplication app(argc, argv);
+  const std::string filter = argc > 1 ? argv[1] : "";
+  int failed = 0, ran = 0;
+  for (const auto& c : check::cases()) {
+    if (!filter.empty() && filter != c.name) continue;
+    const int before = check::failures();
+    try { c.run(); } catch (const check::Abort&) {}
+    const bool ok = check::failures() == before;
+    failed += !ok;
+    ++ran;
+    std::printf("%s %s.%s\n", ok ? "ok  " : "FAIL", c.suite.c_str(), c.name.c_str());
+    std::fflush(stdout);
+  }
+  std::printf("%d case(s), %d assertion(s), %d failed\n", ran, check::assertions(), failed);
+  return failed != 0 || ran == 0 ? 1 : 0;
+}

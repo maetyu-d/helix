@@ -1,0 +1,425 @@
+#include "helix/expr.hpp"
+
+#include <array>
+#include <memory>
+#include <utility>
+
+#include "helix/arith.hpp"
+
+namespace helix {
+namespace {
+
+struct NameEntry { std::string_view text; ExprName name; };
+constexpr NameEntry kNames[] = {
+    {"t", ExprName::Tick}, {"n", ExprName::EventCount}, {"s", ExprName::Executed},
+    {"x", ExprName::X}, {"y", ExprName::Y}, {"W", ExprName::Width}, {"H", ExprName::Height},
+    {"k", ExprName::Walker}, {"d", ExprName::Direction}, {"f", ExprName::Fifth},
+    {"o", ExprName::Octave}, {"h", ExprName::Hue}, {"b", ExprName::Light}, {"v", ExprName::Value},
+    {"a", ExprName::Area}, {"area", ExprName::Area}, {"width", ExprName::RegionWidth},
+    {"height", ExprName::RegionHeight}, {"edge", ExprName::Edge}, {"cx", ExprName::CentroidX},
+    {"cy", ExprName::CentroidY}, {"visits", ExprName::RegionVisits}};
+struct CallEntry { std::string_view text; ExprCall call; };
+constexpr CallEntry kCalls[] = {{"cell", ExprCall::Cell}, {"hue", ExprCall::Hue},
+                                {"light", ExprCall::Light}, {"op", ExprCall::Opcode},
+                                {"visits", ExprCall::Visits}};
+
+enum class Tok : uint8_t { End, Number, Ident, Punct };
+struct Token { Tok kind = Tok::End; std::string_view text; size_t at = 0; uint32_t value = 0; };
+
+struct Binary { std::string_view text; int prec; ExprOpCode op; };
+constexpr int kTernary = 1, kOrOr = 2, kAndAnd = 3, kUnary = 12, kPrimary = 13;
+constexpr Binary kBinary[] = {
+    {"|", 4, ExprOpCode::Or}, {"^", 5, ExprOpCode::Xor}, {"&", 6, ExprOpCode::And},
+    {"==", 7, ExprOpCode::Eq}, {"!=", 7, ExprOpCode::Ne}, {"<", 8, ExprOpCode::Lt},
+    {"<=", 8, ExprOpCode::Le}, {">", 8, ExprOpCode::Gt}, {">=", 8, ExprOpCode::Ge},
+    {"<<", 9, ExprOpCode::Shl}, {">>", 9, ExprOpCode::Shr}, {"+", 10, ExprOpCode::Add},
+    {"-", 10, ExprOpCode::Sub}, {"*", 11, ExprOpCode::Mul}, {"/", 11, ExprOpCode::Div},
+    {"%", 11, ExprOpCode::Rem}};
+
+// The parser emits bytecode fragments directly. Jump targets inside a fragment are relative to
+// its own start and are rebased on append, so no recursive tree walk is needed later.
+struct Fragment { std::vector<ExprOp> ops; std::string text; int prec = kPrimary; };
+
+bool isIdentStart(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+bool isDigit(char c) { return c >= '0' && c <= '9'; }
+
+class Parser {
+ public:
+  explicit Parser(std::string_view text) : text_(text) { next(); }
+
+  ExprCompile run() {
+    ExprCompile out;
+    try {
+      Fragment f = expression(kTernary);
+      if (tok_.kind != Tok::End) fail(Code::SYNTAX, "unexpected '" + std::string(tok_.text) + "' in expression");
+      ExprResult r;
+      r.code.ops = std::move(f.ops);
+      r.code.usesRegionVisits = usesRegionVisits_;
+      r.text = std::move(f.text);
+      if (!verifyExpr(r.code)) fail(Code::EXPR_INVALID, "expression failed bytecode verification");
+      out.result = std::move(r);
+    } catch (const ExprError& e) {
+      out.error = e;
+    }
+    return out;
+  }
+
+ private:
+  [[noreturn]] void failAt(Code code, std::string message, size_t at, size_t length) {
+    throw ExprError{code, std::move(message), at, length == 0 ? 1 : length};
+  }
+  [[noreturn]] void fail(Code code, std::string message) {
+    failAt(code, std::move(message), tok_.at, tok_.text.size());
+  }
+
+  void next() {
+    while (pos_ < text_.size() && (text_[pos_] == ' ' || text_[pos_] == '\t')) ++pos_;
+    tok_ = Token{};
+    tok_.at = pos_;
+    if (pos_ >= text_.size()) return;
+    const char c = text_[pos_];
+    if (isDigit(c)) { number(); return; }
+    if (isIdentStart(c)) {
+      size_t e = pos_;
+      while (e < text_.size() && (isIdentStart(text_[e]) || isDigit(text_[e]))) ++e;
+      take(Tok::Ident, e - pos_);
+      return;
+    }
+    for (std::string_view two : {"&&", "||", "==", "!=", "<=", ">=", "<<", ">>"})
+      if (text_.substr(pos_, 2) == two) { take(Tok::Punct, 2); return; }
+    if (std::string_view("+-*/%&|^!~<>?:(),").find(c) == std::string_view::npos)
+      lexError_ = "unexpected character in expression";
+    take(Tok::Punct, 1);
+  }
+  void take(Tok kind, size_t n) { tok_.kind = kind; tok_.text = text_.substr(pos_, n); pos_ += n; }
+
+  void number() {
+    size_t e = pos_;
+    uint64_t v = 0;
+    bool tooBig = false;
+    if (text_[e] == '0' && e + 1 < text_.size() && (text_[e + 1] == 'x' || text_[e + 1] == 'X')) {
+      e += 2;
+      const size_t first = e;
+      for (; e < text_.size(); ++e) {
+        const char c = text_[e];
+        uint64_t digit = 0;
+        if (isDigit(c)) digit = static_cast<uint64_t>(c - '0');
+        else if (c >= 'a' && c <= 'f') digit = static_cast<uint64_t>(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') digit = static_cast<uint64_t>(c - 'A' + 10);
+        else break;
+        v = v * 16 + digit;
+        if (v > 0xffffffffu) { tooBig = true; v = 0xffffffffu; }
+      }
+      if (e == first) lexError_ = "hexadecimal literal needs digits";
+    } else {
+      for (; e < text_.size() && isDigit(text_[e]); ++e) {
+        v = v * 10 + static_cast<uint64_t>(text_[e] - '0');
+        if (v > 0xffffffffu) { tooBig = true; v = 0xffffffffu; }
+      }
+    }
+    if (tooBig) lexError_ = "literal exceeds 0xffffffff";
+    if (e < text_.size() && isIdentStart(text_[e])) lexError_ = "malformed number";
+    take(Tok::Number, e - pos_);
+    tok_.value = static_cast<uint32_t>(v);
+  }
+
+  bool is(std::string_view p) const { return tok_.kind == Tok::Punct && tok_.text == p; }
+  void expect(std::string_view p) {
+    check();
+    if (!is(p)) fail(Code::SYNTAX, "expected '" + std::string(p) + "' in expression");
+    next();
+  }
+  void check() {
+    if (!lexError_.empty()) fail(Code::SYNTAX, lexError_);
+  }
+
+  void append(std::vector<ExprOp>& to, const std::vector<ExprOp>& from) {
+    if (to.size() + from.size() > kMaxExprOps) limit();
+    const auto base = static_cast<int32_t>(to.size());
+    for (ExprOp op : from) {
+      if (op.op == ExprOpCode::Jump || op.op == ExprOpCode::JumpIfZero) op.arg += base;
+      to.push_back(op);
+    }
+  }
+  void emit(std::vector<ExprOp>& to, ExprOpCode op, int32_t arg = 0) {
+    if (to.size() >= kMaxExprOps) limit();
+    to.push_back({op, arg});
+  }
+  [[noreturn]] void limit() {
+    failAt(Code::EXPR_LIMIT, "expression exceeds 256 compiled operations", 0, text_.size());
+  }
+
+  struct Depth {
+    explicit Depth(Parser& p) : parser(p) {
+      if (++parser.depth_ > kMaxExprDepth) parser.fail(Code::EXPR_LIMIT, "expression nesting exceeds 64");
+    }
+    ~Depth() { --parser.depth_; }
+    Depth(const Depth&) = delete;
+    Depth& operator=(const Depth&) = delete;
+    Parser& parser;
+  };
+
+  static std::string wrap(const Fragment& f, int minimum) {
+    return f.prec < minimum ? "(" + f.text + ")" : f.text;
+  }
+
+  Fragment primary() {
+    check();
+    Fragment f;
+    const Token t = tok_;
+    if (t.kind == Tok::Number) {
+      next();
+      emit(f.ops, ExprOpCode::Push, low32(t.value));
+      f.text = std::string(t.text);
+      for (char& c : f.text)
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+      return f;
+    }
+    if (t.kind == Tok::Ident) {
+      next();
+      f.text = std::string(t.text);
+      if (is("(")) return call(t);
+      if (t.text.size() >= 2 && t.text[0] == 'r' && isDigit(t.text[1])) {
+        const std::string_view digits = t.text.substr(1);
+        int index = 0;
+        bool ok = digits.size() <= 2 && !(digits.size() == 2 && digits[0] == '0');
+        for (char c : digits) ok = ok && isDigit(c);
+        if (ok)
+          for (char c : digits) index = index * 10 + (c - '0');
+        if (ok && index < 16) { emit(f.ops, ExprOpCode::Register, index); return f; }
+      }
+      for (const auto& entry : kNames)
+        if (entry.text == t.text) {
+          if (entry.name == ExprName::RegionVisits) usesRegionVisits_ = true;
+          emit(f.ops, ExprOpCode::Name, static_cast<int32_t>(entry.name));
+          return f;
+        }
+      failAt(Code::UNKNOWN_NAME, "unknown name '" + std::string(t.text) + "' in expression", t.at, t.text.size());
+    }
+    if (is("(")) {
+      Depth guard(*this);
+      next();
+      f = expression(kTernary);
+      expect(")");
+      return f;
+    }
+    fail(Code::SYNTAX, t.kind == Tok::End ? "expression ends early" : "expected a value in expression");
+  }
+
+  Fragment call(const Token& t) {
+    Depth guard(*this);
+    for (const auto& entry : kCalls)
+      if (entry.text == t.text) {
+        next();
+        Fragment f = expression(kTernary);
+        check();
+        if (!is(",")) fail(Code::ARITY, std::string(t.text) + " takes two arguments");
+        next();
+        const Fragment second = expression(kTernary);
+        check();
+        if (!is(")")) fail(Code::ARITY, std::string(t.text) + " takes two arguments");
+        next();
+        append(f.ops, second.ops);
+        emit(f.ops, ExprOpCode::Call, static_cast<int32_t>(entry.call));
+        f.text = std::string(t.text) + "(" + f.text + "," + second.text + ")";
+        f.prec = kPrimary;
+        return f;
+      }
+    failAt(Code::UNKNOWN_NAME, "unknown function '" + std::string(t.text) + "'", t.at, t.text.size());
+  }
+
+  Fragment unary() {
+    check();
+    if (tok_.kind == Tok::Punct && (is("+") || is("-") || is("!") || is("~"))) {
+      Depth guard(*this);
+      const char c = tok_.text[0];
+      next();
+      Fragment f = unary();
+      f.text = std::string(1, c) + wrap(f, kUnary);
+      f.prec = kUnary;
+      if (c == '-') emit(f.ops, ExprOpCode::Negate);
+      if (c == '!') emit(f.ops, ExprOpCode::LogicalNot);
+      if (c == '~') emit(f.ops, ExprOpCode::BitNot);
+      return f;
+    }
+    return primary();
+  }
+
+  Fragment expression(int minimum) {
+    Fragment left = unary();
+    for (;;) {
+      check();
+      if (tok_.kind != Tok::Punct) return left;
+      if (is("?")) {
+        if (minimum > kTernary) return left;
+        Depth guard(*this);
+        next();
+        const Fragment yes = expression(kTernary);
+        expect(":");
+        const Fragment no = expression(kTernary);
+        left.text = wrap(left, kTernary + 1) + "?" + yes.text + ":" + no.text;
+        left.prec = kTernary;
+        const size_t test = left.ops.size();
+        emit(left.ops, ExprOpCode::JumpIfZero);
+        append(left.ops, yes.ops);
+        const size_t skip = left.ops.size();
+        emit(left.ops, ExprOpCode::Jump);
+        left.ops[test].arg = static_cast<int32_t>(left.ops.size());
+        append(left.ops, no.ops);
+        left.ops[skip].arg = static_cast<int32_t>(left.ops.size());
+        continue;
+      }
+      if (is("&&") || is("||")) {
+        const bool conjunction = is("&&");
+        const int prec = conjunction ? kAndAnd : kOrOr;
+        if (prec < minimum) return left;
+        next();
+        const Fragment right = expression(prec + 1);
+        left.text = wrap(left, prec) + (conjunction ? "&&" : "||") + wrap(right, prec + 1);
+        left.prec = prec;
+        logical(left.ops, right.ops, conjunction);
+        continue;
+      }
+      const Binary* found = nullptr;
+      for (const auto& b : kBinary)
+        if (is(b.text)) found = &b;
+      if (found == nullptr || found->prec < minimum) return left;
+      next();
+      const Fragment right = expression(found->prec + 1);
+      left.text = wrap(left, found->prec) + std::string(found->text) + wrap(right, found->prec + 1);
+      left.prec = found->prec;
+      append(left.ops, right.ops);
+      emit(left.ops, found->op);
+    }
+  }
+
+  void logical(std::vector<ExprOp>& ops, const std::vector<ExprOp>& right, bool conjunction) {
+    // a&&b: a JZ F, b JZ F, 1, JMP end, F: 0        a||b: a JZ B, 1, JMP end, B: b, 0, !=
+    const size_t first = ops.size();
+    emit(ops, ExprOpCode::JumpIfZero);
+    if (conjunction) {
+      append(ops, right);
+      const size_t second = ops.size();
+      emit(ops, ExprOpCode::JumpIfZero);
+      emit(ops, ExprOpCode::Push, 1);
+      const size_t skip = ops.size();
+      emit(ops, ExprOpCode::Jump);
+      ops[first].arg = ops[second].arg = static_cast<int32_t>(ops.size());
+      emit(ops, ExprOpCode::Push, 0);
+      ops[skip].arg = static_cast<int32_t>(ops.size());
+    } else {
+      emit(ops, ExprOpCode::Push, 1);
+      const size_t skip = ops.size();
+      emit(ops, ExprOpCode::Jump);
+      ops[first].arg = static_cast<int32_t>(ops.size());
+      append(ops, right);
+      emit(ops, ExprOpCode::Push, 0);
+      emit(ops, ExprOpCode::Ne);
+      ops[skip].arg = static_cast<int32_t>(ops.size());
+    }
+  }
+
+  std::string_view text_;
+  size_t pos_ = 0;
+  Token tok_;
+  std::string lexError_;
+  int depth_ = 0;
+  bool usesRegionVisits_ = false;
+};
+
+}  // namespace
+
+ExprCompile compileExpr(std::string_view text) { return Parser(text).run(); }
+
+bool verifyExpr(const ExprCode& code) {
+  // Jumps only go forward, so one pass sees every predecessor before its target.
+  const size_t n = code.ops.size();
+  if (n == 0 || n > kMaxExprOps) return false;
+  std::array<int, kMaxExprOps + 1> depth{};
+  depth.fill(-1);
+  depth[0] = 0;
+  const auto flow = [&](size_t to, int d) {
+    if (to > n || (depth[to] != -1 && depth[to] != d)) return false;
+    depth[to] = d;
+    return true;
+  };
+  for (size_t i = 0; i < n; ++i) {
+    const int d = depth[i];
+    if (d < 0) return false;  // unreachable code is never generated
+    const ExprOp op = code.ops[i];
+    int need = 0, delta = 0;
+    switch (op.op) {
+      case ExprOpCode::Push: delta = 1; break;
+      case ExprOpCode::Name:
+        if (op.arg < 0 || op.arg > static_cast<int32_t>(ExprName::RegionVisits)) return false;
+        delta = 1; break;
+      case ExprOpCode::Register:
+        if (op.arg < 0 || op.arg > 15) return false;
+        delta = 1; break;
+      case ExprOpCode::Call:
+        if (op.arg < 0 || op.arg > static_cast<int32_t>(ExprCall::Visits)) return false;
+        need = 2; delta = -1; break;
+      case ExprOpCode::Negate: case ExprOpCode::LogicalNot: case ExprOpCode::BitNot: need = 1; break;
+      case ExprOpCode::JumpIfZero: need = 1; delta = -1; break;
+      case ExprOpCode::Jump: break;
+      default:
+        if (op.op > ExprOpCode::Jump) return false;
+        need = 2; delta = -1; break;
+    }
+    if (d < need) return false;
+    if (op.op == ExprOpCode::Jump || op.op == ExprOpCode::JumpIfZero) {
+      if (op.arg <= static_cast<int32_t>(i) || !flow(static_cast<size_t>(op.arg), d + delta)) return false;
+      if (op.op == ExprOpCode::Jump) continue;
+    }
+    if (!flow(i + 1, d + delta)) return false;
+  }
+  return depth[n] == 1;
+}
+
+int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
+  std::array<int32_t, kMaxExprOps + 1> stack{};
+  size_t top = 0;
+  for (size_t pc = 0; pc < code.ops.size(); ++pc) {
+    const ExprOp op = code.ops[pc];
+    switch (op.op) {
+      case ExprOpCode::Push: stack[top++] = op.arg; continue;
+      case ExprOpCode::Name: stack[top++] = env.name(static_cast<ExprName>(op.arg)); continue;
+      case ExprOpCode::Register: stack[top++] = env.reg(op.arg); continue;
+      case ExprOpCode::Negate: stack[top - 1] = wrapNeg(stack[top - 1]); continue;
+      case ExprOpCode::LogicalNot: stack[top - 1] = stack[top - 1] == 0; continue;
+      case ExprOpCode::BitNot: stack[top - 1] = low32(~word(stack[top - 1])); continue;
+      case ExprOpCode::Jump: pc = static_cast<size_t>(op.arg) - 1; continue;
+      case ExprOpCode::JumpIfZero:
+        if (stack[--top] == 0) pc = static_cast<size_t>(op.arg) - 1;
+        continue;
+      default: break;
+    }
+    const int32_t r = stack[--top];
+    int32_t& l = stack[top - 1];
+    bool zero = false;
+    switch (op.op) {
+      case ExprOpCode::Call: l = env.call(static_cast<ExprCall>(op.arg), l, r); break;
+      case ExprOpCode::Add: l = wrapAdd(l, r); break;
+      case ExprOpCode::Sub: l = wrapSub(l, r); break;
+      case ExprOpCode::Mul: l = wrapMul(l, r); break;
+      case ExprOpCode::Div: l = divide(l, r, zero); break;
+      case ExprOpCode::Rem: l = remainder(l, r, zero); break;
+      case ExprOpCode::Shl: l = shiftLeft(l, r); break;
+      case ExprOpCode::Shr: l = shiftRight(l, r); break;
+      case ExprOpCode::Lt: l = l < r; break;
+      case ExprOpCode::Le: l = l <= r; break;
+      case ExprOpCode::Gt: l = l > r; break;
+      case ExprOpCode::Ge: l = l >= r; break;
+      case ExprOpCode::Eq: l = l == r; break;
+      case ExprOpCode::Ne: l = l != r; break;
+      case ExprOpCode::And: l = low32(word(l) & word(r)); break;
+      case ExprOpCode::Xor: l = low32(word(l) ^ word(r)); break;
+      case ExprOpCode::Or: l = low32(word(l) | word(r)); break;
+      default: break;
+    }
+    if (zero) env.divideByZero();
+  }
+  return stack[0];
+}
+
+}  // namespace helix

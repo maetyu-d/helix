@@ -1,0 +1,15 @@
+helix 0.1
+// Opt-in live test: three notes in stacked fifths, then a held note that gets louder and releases.
+size 14 1
+root 220
+instrument sine "helix_live_test.scsyndef" "helix_live_test" gated {
+  freq freq
+  gate gate
+  out out 0
+  param amplitude amp 0 0.1 32768
+  param position pan -1 1 32768
+}
+walker A 0 0 E FREE sine
+grid {
+  PLAY(480) FIFTH(1) PLAY(480) FIFTH(1) PLAY(480) ROOT HOLD WAIT(960) SEND(amplitude,52428) WAIT(960) RELEASE WAIT(480) . @
+}
