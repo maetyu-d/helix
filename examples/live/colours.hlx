@@ -1,0 +1,27 @@
+helix 0.1
+// A piece written in colour. Stepping from one colour to another moves the pitch by the
+// difference in hue, counted in fifths. The instructions only say how long each note lasts.
+// Repaint a cell while it plays to change the tune. Runs until stopped.
+// Top row: a pale tune with white cells between its notes. White keeps the colour before it.
+// Middle row: five notes of a major scale, up and back. Bottom row: a dark, slow bass.
+// Each row starts on two grey cells. Grey forgets the last colour, so every lap starts afresh
+// and the first coloured cell of a row always sounds the root.
+size 8 3
+root 220.0
+bpm 96
+seed 1
+instrument sine "helix_live_test.scsyndef" "helix_live_test" gated {
+  freq freq
+  gate gate
+  out out 0
+  param amplitude amp 0.0 0.1 32768
+  param position pan -1.0 1.0 32768
+}
+walker high 0 0 E FREE sine
+walker tune 0 1 E FREE sine
+walker bass 0 2 E FREE sine
+grid {
+  ROOT OCT(2) [0.2]PLAY(beat) [white]. [3.2]PLAY(beat) [white]. [1.2]PLAY(beat*2) [white].
+  ROOT OCT(1) [0.1]PLAY(beat/2) [2.1]PLAY(beat/2) [4.1]PLAY(beat/2) [1.1]PLAY(beat/2) [3.1]PLAY(beat) [1.1]PLAY(beat)
+  ROOT OCT(-1) [0.0]PLAY(beat*4) [11.0]PLAY(beat*2) [1.0]PLAY(beat*2) [3.0]PLAY(beat*2) [11.0]PLAY(beat*2) [1.0]PLAY(beat*4)
+}

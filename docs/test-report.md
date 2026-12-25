@@ -122,6 +122,8 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 `examples/live/hits.hlx` was played once the same way, with `--until 51840`: 311 notes, none late, nothing left behind. The user heard all three voices.
 
+`examples/live/colours.hlx` has only had a dry run. It has not been played aloud.
+
 Under the address sanitiser with four cases running at once, `breakpoints` failed once (it stopped one instruction early) and `timestep_run_and_pause` failed once on an earlier day. Neither failed again: `breakpoints` then passed 22 runs in a row, 14 of them with other cases running beside it. The cause is not known.
 
 Run by hand the same day from the command line, against scsynth playing into a silent virtual device. These projects are not kept in the repository.

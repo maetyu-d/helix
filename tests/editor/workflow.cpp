@@ -576,7 +576,7 @@ TEST(editor, examples_menu) {
   CHECK(menu->isEnabled());
   QStringList names;
   for (QAction* a : menu->actions()) names << a->text();
-  for (const char* piece : {"arc.hlx", "dice.hlx", "euclid.hlx", "round.hlx", "wander.hlx"}) CHECK(names.contains(QLatin1String(piece)));
+  for (const char* piece : {"arc.hlx", "colours.hlx", "dice.hlx", "euclid.hlx", "round.hlx", "wander.hlx"}) CHECK(names.contains(QLatin1String(piece)));
   REQUIRE(!menu->actions().isEmpty());
   for (QAction* a : menu->actions()) {  // every one opens, compiles and finds its SynthDef
     a->trigger();

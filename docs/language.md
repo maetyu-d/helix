@@ -74,6 +74,8 @@ Entering a chromatic cell from another chromatic colour causes a transition. Whi
 | 1 | Push raw H |
 | 2 | Pop M, add folded H times M fifths |
 
+`examples/live/colours.hlx` is a piece whose notes come only from colour.
+
 Regions are four-connected areas of one colour, measured without wrapping. Region visits count entries by the walker that asks.
 
 ### Expressions
