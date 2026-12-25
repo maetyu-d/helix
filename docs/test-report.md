@@ -116,7 +116,7 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 `examples/live/dice.hlx` was played twice the same way, with `--until 49920`: 203 notes each time, none late, nothing left behind. The user heard it. It was then played from the editor on the same kind of server, through Connect and Play, and notes were seen starting and ending on the server.
 
-`examples/live/arc.hlx` has only had a dry run. It has not been played aloud.
+`examples/live/arc.hlx` was played once the same way, with `--until 46080`: 216 notes, none late, nothing left behind. Whether it was heard is not yet confirmed.
 
 Run by hand the same day from the command line, against scsynth playing into a silent virtual device. These projects are not kept in the repository.
 
