@@ -1,0 +1,140 @@
+#include "theme.hpp"
+
+#include <QApplication>
+#include <QFrame>
+#include <QPalette>
+#include <QStyleFactory>
+#include <QSyntaxHighlighter>
+
+namespace helix::editor {
+namespace {
+
+const char* kSheet = R"(
+QMainWindow, QDialog { background: #fafafb; }
+QToolTip { color: #1c1c1e; background: #ffffff; border: 1px solid #d4d4da; padding: 3px 6px; }
+
+QTabBar { background: transparent; qproperty-drawBase: 0; }
+QTabBar::tab { height: 27px; padding: 7px 11px 0 11px; border: none; border-bottom: 2px solid transparent; color: #6b6b73; background: transparent; }
+QTabBar::tab:hover { color: #1c1c1e; }
+QTabBar::tab:selected { color: #1c1c1e; border-bottom-color: #2563eb; }
+QTabBar::tab:selected:focus { border-bottom: 3px solid #2563eb; height: 26px; }
+QTabWidget::pane { border: none; border-top: 1px solid #e2e2e6; background: #fafafb; }
+
+QToolButton { padding: 4px 11px; border: 1px solid #d4d4da; border-radius: 6px; background: #ffffff; color: #1c1c1e; }
+QToolButton:hover { background: #f1f1f4; }
+QToolButton:pressed { background: #e4e4e9; }
+QToolButton#play { background: #1c1c1e; border-color: #1c1c1e; color: #ffffff; font-weight: 600; }
+QToolButton#play:hover { background: #3a3a3f; }
+QToolButton#play:pressed { background: #55555c; }
+
+QPushButton { padding: 5px 14px; border: 1px solid #d4d4da; border-radius: 6px; background: #ffffff; color: #1c1c1e; }
+QPushButton:hover { background: #f1f1f4; }
+QPushButton:pressed { background: #e4e4e9; }
+QPushButton:focus { border-color: #2563eb; }
+QPushButton:default { background: #2563eb; border-color: #2563eb; color: #ffffff; }
+QPushButton:default:hover { background: #1d4fd0; }
+
+QPlainTextEdit, QTableWidget { border: none; background: #ffffff; }
+QTableWidget#guide, QTableWidget#walkers, QTableWidget#breakpoints { selection-background-color: #dce7fd; selection-color: #1c1c1e; }
+QTableWidget#palette { background: #fafafb; }
+QHeaderView::section { background: #fafafb; border: none; border-bottom: 1px solid #e2e2e6; padding: 4px 6px; color: #6b6b73; }
+QLabel#errors { background: #fdecea; color: #8a1c13; border-top: 1px solid #f3c7c2; }
+QLineEdit#search { border: none; border-bottom: 1px solid #e2e2e6; padding: 6px 8px; background: #ffffff; }
+
+QStatusBar { background: #fafafb; border-top: 1px solid #e2e2e6; }
+QStatusBar::item { border: none; }
+QStatusBar QLabel { color: #55555c; padding: 1px 6px; }
+QStatusBar QLabel#transport { color: #1c1c1e; font-weight: 600; }
+
+QScrollBar:vertical { width: 11px; background: transparent; margin: 0; }
+QScrollBar:horizontal { height: 11px; background: transparent; margin: 0; }
+QScrollBar::handle { background: #c6c6ce; border-radius: 3px; margin: 3px; }
+QScrollBar::handle:hover { background: #a4a4ae; }
+QScrollBar::handle:vertical { min-height: 28px; }
+QScrollBar::handle:horizontal { min-width: 28px; }
+QScrollBar::add-line, QScrollBar::sub-line { width: 0; height: 0; }
+QScrollBar::add-page, QScrollBar::sub-page { background: transparent; }
+)";
+
+class Highlighter : public QSyntaxHighlighter {
+ public:
+  using QSyntaxHighlighter::QSyntaxHighlighter;
+
+ protected:
+  void highlightBlock(const QString& text) override {
+    static const QStringList words = {"helix", "size", "origin", "root", "bpm", "ppqn", "seed", "boundary", "collision", "barrier",
+                                      "walker", "let", "instrument", "grid", "freq", "gate", "out", "param"};
+    QTextCharFormat keyword, comment, string;
+    keyword.setForeground(QColor(29, 78, 216));
+    keyword.setFontWeight(QFont::DemiBold);
+    comment.setForeground(QColor(138, 138, 147));
+    comment.setFontItalic(true);
+    string.setForeground(QColor(15, 118, 110));
+    qsizetype first = 0;
+    while (first < text.size() && text[first].isSpace()) ++first;
+    qsizetype end = first;
+    while (end < text.size() && text[end].isLetter()) ++end;
+    if (words.contains(text.mid(first, end - first)) && (end == text.size() || text[end].isSpace()))
+      setFormat(static_cast<int>(first), static_cast<int>(end - first), keyword);
+    qsizetype quote = -1;
+    for (qsizetype i = 0; i < text.size(); ++i) {
+      const QChar c = text[i];
+      if (quote >= 0) {
+        if (c == QLatin1Char('\\')) ++i;
+        else if (c == QLatin1Char('"')) {
+          setFormat(static_cast<int>(quote), static_cast<int>(i - quote + 1), string);
+          quote = -1;
+        }
+      } else if (c == QLatin1Char('"')) {
+        quote = i;
+      } else if (c == QLatin1Char('/') && i + 1 < text.size() && text[i + 1] == QLatin1Char('/')) {
+        setFormat(static_cast<int>(i), static_cast<int>(text.size() - i), comment);
+        break;
+      }
+    }
+  }
+};
+
+}  // namespace
+
+void applyTheme() {
+  static bool done = false;
+  if (done || qApp == nullptr) return;
+  done = true;
+  QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+  const QColor ink(28, 28, 30), panel(250, 250, 251), line(212, 212, 218), accent(37, 99, 235), off(160, 160, 168);
+  QPalette p;
+  p.setColor(QPalette::Window, panel);
+  p.setColor(QPalette::WindowText, ink);
+  p.setColor(QPalette::Base, Qt::white);
+  p.setColor(QPalette::AlternateBase, QColor(245, 245, 247));
+  p.setColor(QPalette::Text, ink);
+  p.setColor(QPalette::Button, Qt::white);
+  p.setColor(QPalette::ButtonText, ink);
+  p.setColor(QPalette::BrightText, Qt::white);
+  p.setColor(QPalette::Highlight, accent);
+  p.setColor(QPalette::HighlightedText, Qt::white);
+  p.setColor(QPalette::PlaceholderText, off);
+  p.setColor(QPalette::ToolTipBase, Qt::white);
+  p.setColor(QPalette::ToolTipText, ink);
+  p.setColor(QPalette::Light, Qt::white);
+  p.setColor(QPalette::Midlight, QColor(238, 238, 242));
+  p.setColor(QPalette::Mid, line);
+  p.setColor(QPalette::Dark, QColor(176, 176, 184));
+  p.setColor(QPalette::Shadow, QColor(120, 120, 128));
+  for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) p.setColor(QPalette::Disabled, role, off);
+  QApplication::setPalette(p);
+  qApp->setStyleSheet(QString::fromLatin1(kSheet));
+}
+
+QFrame* rule(bool vertical) {
+  auto* f = new QFrame;
+  f->setFrameShape(QFrame::NoFrame);
+  vertical ? f->setFixedWidth(1) : f->setFixedHeight(1);
+  f->setStyleSheet(QStringLiteral("background: #e2e2e6;"));
+  return f;
+}
+
+void highlightSource(QTextDocument* doc) { new Highlighter(doc); }
+
+}  // namespace helix::editor

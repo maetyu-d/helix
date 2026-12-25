@@ -46,5 +46,11 @@ Choices made where the specification was silent or allowed several readings.
 - Piece settings and the walker dialog edit source lines, keep comments, and change nothing unless the result compiles.
 - The grid follows the window size until someone zooms. `0` returns to that.
 - Views label chromatic cells as `hue.lightness`, so colour is never the only cue.
+- The editor uses Qt's Fusion style with one light palette on every platform, so it looks the same everywhere.
+- A cell shows its instruction name above its arguments. Every cell uses the same two type sizes. Arguments that cannot fit end in an ellipsis; the Cell panel has the full text.
+- A walker is an outline round its cell plus a badge with its ID and a heading arrow. The selected walker has the heavy outline and the filled badge. An ended walker has a dashed outline.
+- Outside Topology the selected walker's last three cells carry fading outlines. Path lines over the labels are drawn only in Topology.
+- Direction instructions are drawn as arrows. Their spelling in the source and the Cell panel does not change.
+- A grid smaller than the view is centred.
 - A document that has never compiled cannot run, even if an earlier one could.
 - The `AGL` framework that Qt 6.8 lists is left out of the link. Current macOS SDKs cannot link it and nothing here uses it.

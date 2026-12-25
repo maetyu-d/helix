@@ -552,7 +552,7 @@ TEST(editor, every_action_is_in_a_menu) {
 TEST(editor, views_paint) {
   Rig r;
   const QString shots = qEnvironmentVariable("HELIX_SHOTS");
-  REQUIRE(r.w.openFile(QStringLiteral(HELIX_SOURCE_DIR "/tests/golden/ensemble.hlx")));
+  REQUIRE(r.w.openFile(qEnvironmentVariable("HELIX_SHOT_FILE", QStringLiteral(HELIX_SOURCE_DIR "/tests/golden/ensemble.hlx"))));
   r.w.canvas().setCursorCell({3, 1});
   r.key(Qt::Key_F9);
   for (int i = 0; i < 40; ++i) {
@@ -568,6 +568,12 @@ TEST(editor, views_paint) {
     for (const QImage& other : seen) CHECK(!(image == other));
     seen.push_back(image);
     if (!shots.isEmpty()) CHECK(r.w.grab().save(QDir(shots).filePath(viewName(static_cast<View>(i)) + ".png")));
+  }
+  auto* panels = r.get<QTabWidget>("panels");
+  for (int i = 0; !shots.isEmpty() && i < panels->count(); ++i) {
+    panels->setCurrentIndex(i);
+    QTest::qWait(30);
+    CHECK(r.w.grab().save(QDir(shots).filePath(QStringLiteral("panel-") + panels->tabText(i) + ".png")));
   }
 }
 

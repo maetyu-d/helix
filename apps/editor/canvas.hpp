@@ -63,6 +63,7 @@ class Canvas : public QAbstractScrollArea {
  private:
   void paintPaths(QPainter& q, int s, int ox, int oy, double dpr);
   void updateRange();
+  QPoint origin() const;
   QPoint cellAt(QPoint pixel) const;
   void announce();
   const OperandTuple* tuple(const Cell& c) const;

@@ -23,6 +23,12 @@ QFont fixedFont() {
   return f;
 }
 
+namespace {
+const QColor kInk(28, 28, 30), kSoft(98, 98, 106), kFaint(178, 178, 186), kRule(228, 228, 232), kEdge(190, 190, 198),
+    kBackdrop(245, 245, 247), kAccent(37, 99, 235), kAlert(217, 45, 32);
+bool isDark(const QColor& c) { return qGray(c.rgb()) < 128; }
+}  // namespace
+
 const QString kSeparators = QStringLiteral(",(+-*/%<>=&|?:");
 
 // Breaks after commas, brackets and operators, and inside a word only when it fits no line.
@@ -44,10 +50,10 @@ QStringList wrapCall(const QString& text, qsizetype columns) {
 
 QColor paletteColour(uint8_t c) {
   if (c == kWhite) return Qt::white;
-  if (c == kBlack) return Qt::black;
-  if (!isChromatic(c)) return QColor(232, 232, 232);
+  if (c == kBlack) return kInk;
+  if (!isChromatic(c)) return QColor(236, 236, 240);
   static constexpr int hue[12] = {0, 14, 32, 54, 80, 120, 164, 186, 210, 236, 272, 312};
-  static constexpr int saturation[3] = {255, 235, 110}, value[3] = {165, 255, 255};
+  static constexpr int saturation[3] = {205, 170, 62}, value[3] = {150, 240, 255};  // softer than pure hues
   return QColor::fromHsv(hue[hueOf(c)], saturation[lightOf(c)], value[lightOf(c)]);
 }
 
@@ -161,9 +167,8 @@ void Canvas::zoom(int steps) {
 void Canvas::fit() {
   cell_ = 40;
   fitted_ = true;
-  if (program_)
-    for (int size : {48, 56, 64, 80, 96, 112})
-      if (program_->width * size < viewport()->width() && program_->height * size < viewport()->height()) cell_ = size;
+  constexpr int kMargin = 12;
+  if (program_) cell_ = std::clamp(std::min((viewport()->width() - 2 * kMargin) / program_->width, (viewport()->height() - 2 * kMargin) / program_->height), 40, 128);
   updateRange();
   viewport()->update();
 }
@@ -202,8 +207,16 @@ void Canvas::select(const QRect& r) {
   setCursorCell(r.bottomRight(), true);
 }
 
+// Where the grid's corner is drawn: centred while it is smaller than the view, scrolled otherwise.
+QPoint Canvas::origin() const {
+  const int w = program_ ? program_->width * cell_ + 1 : 0, h = program_ ? program_->height * cell_ + 1 : 0;
+  const int vw = viewport()->width(), vh = viewport()->height();
+  return {w <= vw ? (vw - w) / 2 : -horizontalScrollBar()->value(), h <= vh ? (vh - h) / 2 : -verticalScrollBar()->value()};
+}
+
 QPoint Canvas::cellAt(QPoint p) const {
-  return {(p.x() + horizontalScrollBar()->value()) / cell_, (p.y() + verticalScrollBar()->value()) / cell_};
+  const QPoint o = origin();
+  return {std::max(0, p.x() - o.x()) / cell_, std::max(0, p.y() - o.y()) / cell_};
 }
 
 void Canvas::resizeEvent(QResizeEvent*) { fitted_ ? fit() : updateRange(); }
@@ -252,17 +265,37 @@ void Canvas::focusOutEvent(QFocusEvent* e) { QAbstractScrollArea::focusOutEvent(
 
 // A move across a seam or a jump is drawn as two stubs with end marks.
 void Canvas::paintPaths(QPainter& q, int s, int ox, int oy, double dpr) {
-  const bool topology = view_ == View::Topology;
   q.setRenderHint(QPainter::Antialiasing, true);
-  const size_t recent = topology ? path_.size() : std::min<size_t>(path_.size(), 64);
+  if (view_ != View::Topology) {
+    // Outside Topology the selected walker leaves fading outlines on its last cells, clear of
+    // the labels.
+    constexpr int kTail = 3;
+    static constexpr int alpha[kTail] = {70, 40, 20};
+    std::vector<Coordinate> drawn;
+    const Walker* self = nullptr;
+    if (state_.machine)
+      for (const Walker& w : state_.machine->walkers)
+        if (w.id == walker_) self = &w;
+    if (self != nullptr) drawn.push_back({self->x, self->y});
+    const double inset = std::max(2.5 * dpr, s * 0.04);
+    q.setBrush(Qt::NoBrush);
+    int steps = 0;
+    for (auto it = path_.rbegin(); it != path_.rend() && steps < kTail; ++it) {
+      if (it->walker != walker_ || it->from == it->to) continue;
+      const int age = steps++;
+      if (std::find(drawn.begin(), drawn.end(), it->from) != drawn.end()) continue;
+      drawn.push_back(it->from);
+      q.setPen(QPen(QColor(kInk.red(), kInk.green(), kInk.blue(), alpha[age]), std::max(1.0, 2 * dpr)));
+      q.drawRoundedRect(QRectF(it->from.x * s - ox + 1 + inset, it->from.y * s - oy + 1 + inset, s - 1 - 2 * inset, s - 1 - 2 * inset), s * 0.07, s * 0.07);
+    }
+    q.setRenderHint(QPainter::Antialiasing, false);
+    return;
+  }
   const auto centre = [&](const Coordinate& c) { return QPointF((c.x + 0.5) * s - ox, (c.y + 0.5) * s - oy); };
-  for (size_t i = path_.size() - recent; i < path_.size(); ++i) {
-    const PathStep& p = path_[i];
+  for (const PathStep& p : path_) {
     if (p.from == p.to) continue;
     const bool mine = p.walker == walker_;
-    const int width = std::max(1, static_cast<int>((mine && topology ? 2 : 1) * dpr));
-    // Outside Topology the trail is only a hint and must not strike through the labels.
-    q.setPen(QPen(topology ? (mine ? QColor(0, 0, 0) : QColor(140, 140, 140)) : (mine ? QColor(165, 165, 165) : QColor(215, 215, 215)), width));
+    q.setPen(QPen(mine ? kInk : QColor(160, 160, 168), std::max(1.0, (mine ? 2 : 1) * dpr)));
     const int dx = p.to.x - p.from.x, dy = p.to.y - p.from.y;
     const QPointF a = centre(p.from), b = centre(p.to);
     if (std::abs(dx) <= 2 && std::abs(dy) <= 2) {
@@ -285,34 +318,32 @@ void Canvas::paintEvent(QPaintEvent*) {
   const double dpr = viewport()->devicePixelRatioF();
   q.scale(1 / dpr, 1 / dpr);
   const int W = static_cast<int>(std::ceil(viewport()->width() * dpr)), H = static_cast<int>(std::ceil(viewport()->height() * dpr));
-  q.fillRect(0, 0, W, H, Qt::white);
+  q.fillRect(0, 0, W, H, kBackdrop);
   const Grid* grid = shownGrid();
   const int s = std::max(4, static_cast<int>(std::lround(cell_ * dpr)));
-  QFont font = fixedFont();
+  const QFont font = fixedFont();
   if (grid == nullptr) {
-    font.setPixelSize(static_cast<int>(14 * dpr));
-    q.setFont(font);
+    QFont f = font;
+    f.setPixelSize(static_cast<int>(14 * dpr));
+    q.setFont(f);
+    q.setPen(kSoft);
     q.drawText(QRect(0, 0, W, H), Qt::AlignCenter, tr("The source has errors. See the Source panel."));
     return;
   }
-  const int ox = static_cast<int>(std::lround(horizontalScrollBar()->value() * dpr)), oy = static_cast<int>(std::lround(verticalScrollBar()->value() * dpr));
-  const int x0 = ox / s, y0 = oy / s, x1 = std::min(grid->width() - 1, (ox + W) / s), y1 = std::min(grid->height() - 1, (oy + H) / s);
+  const QPoint corner = origin();
+  const int ox = -static_cast<int>(std::lround(corner.x() * dpr)), oy = -static_cast<int>(std::lround(corner.y() * dpr));
+  const int x0 = std::max(0, ox / s), y0 = std::max(0, oy / s), x1 = std::min(grid->width() - 1, (ox + W) / s), y1 = std::min(grid->height() - 1, (oy + H) / s);
   const auto rect = [&](int x, int y) { return QRect(x * s - ox, y * s - oy, s, s); };
+  const QRect sheet(x0 * s - ox, y0 * s - oy, (x1 - x0 + 1) * s + 1, (y1 - y0 + 1) * s + 1);
+  q.fillRect(sheet, Qt::white);
 
   const Walker* chosen = nullptr;
   if (state_.machine)
     for (const Walker& w : state_.machine->walkers)
       if (w.id == walker_) chosen = &w;
 
-  const bool readable = s >= 14 * dpr, roomy = s >= 36 * dpr;
-  QFont small = font;
-  font.setPixelSize(std::clamp(static_cast<int>(s * 0.38), 6, static_cast<int>(22 * dpr)));
-  small.setPixelSize(std::clamp(static_cast<int>(s * 0.22), 6, static_cast<int>(13 * dpr)));
-  const QFontMetrics metrics(font);
-  const QColor line(208, 208, 208);
-
   const auto background = [&](const Cell& c) {
-    if (c.colour == kBlack) return QColor(Qt::black);  // obstacles read the same in every view
+    if (c.colour == kBlack) return kInk;  // obstacles read the same in every view
     return view_ == View::Colour && c.colour != kGrey ? paletteColour(c.colour) : QColor(Qt::white);
   };
   for (int y = y0; y <= y1; ++y)
@@ -321,184 +352,248 @@ void Canvas::paintEvent(QPaintEvent*) {
       if (back != QColor(Qt::white)) q.fillRect(rect(x, y), back);
     }
   if (s >= 8) {
-    for (int x = x0; x <= x1 + 1; ++x) q.fillRect(x * s - ox, 0, 1, std::min(H, (y1 + 1) * s - oy + 1), line);
-    for (int y = y0; y <= y1 + 1; ++y) q.fillRect(0, y * s - oy, std::min(W, (x1 + 1) * s - ox + 1), 1, line);
+    for (int x = x0; x <= x1 + 1; ++x) q.fillRect(x * s - ox, sheet.top(), 1, sheet.height(), x == 0 || x == grid->width() ? kEdge : kRule);
+    for (int y = y0; y <= y1 + 1; ++y) q.fillRect(sheet.left(), y * s - oy, sheet.width(), 1, y == 0 || y == grid->height() ? kEdge : kRule);
   }
 
   if (view_ == View::Topology || trails_) paintPaths(q, s, ox, oy, dpr);  // under the labels
 
+  // One size for every name and one for every argument, so the grid reads as a table.
+  const bool readable = s >= 14 * dpr, roomy = s >= 36 * dpr;
+  const auto size = [&](double share, int low, int high) {
+    return std::clamp(static_cast<int>(std::lround(s * share)), static_cast<int>(low * dpr), static_cast<int>(high * dpr));
+  };
+  QFont name = font, body = font, glyph = font, number = font, small = font;
+  name.setWeight(QFont::DemiBold);
+  name.setPixelSize(size(0.19, 9, 24));
+  body.setPixelSize(size(0.135, 8, 17));
+  glyph.setPixelSize(size(0.30, 7, 30));
+  number.setPixelSize(size(0.17, 8, 20));
+  small.setPixelSize(size(0.115, 7, 12));
+  QFont badge = small;
+  badge.setWeight(QFont::DemiBold);
+  const int least = static_cast<int>(6 * dpr);
+  const auto shrunk = [&](QFont f, const QString& t, int width) {
+    while (f.pixelSize() > least && QFontMetrics(f).horizontalAdvance(t) > width) f.setPixelSize(f.pixelSize() - 1);
+    return f;
+  };
+  const qsizetype bodyLines = s >= 56 * dpr ? 3 : s >= 36 * dpr ? 2 : s >= 24 * dpr ? 1 : 0;
+  const bool code = view_ != View::Harmony && view_ != View::Memory && view_ != View::Activity;
+
+  q.setRenderHint(QPainter::Antialiasing, true);
   for (int y = y0; readable && y <= y1; ++y)
     for (int x = x0; x <= x1; ++x) {
       const Cell& c = grid->at(x, y);
-      const QRect r = rect(x, y);
-      const bool filled = view_ == View::Colour && c.colour != kGrey;
-      const QColor back = background(c);
       if (c.colour == kBlack) continue;
-      QString text;
-      switch (view_) {
-        case View::Harmony: text = QStringLiteral("%1,%2").arg(x - program_->originX).arg(program_->originY - y); break;
-        case View::Memory: text = QString::number(c.value); break;
-        case View::Activity: {
-          uint32_t n = 0;
-          if (chosen != nullptr) {
-            const auto it = chosen->visits.find(grid->index(x, y));
-            if (it != chosen->visits.end()) n = it->second;
-          }
-          text = n == 0 ? QString() : QString::number(n);
-          break;
+      const QRect r = rect(x, y);
+      const bool dark = isDark(background(c));
+      const bool tinted = view_ == View::Colour && c.colour != kGrey && c.colour != kWhite;
+      const QColor strong = dark ? QColor(Qt::white) : kInk, quiet = dark ? QColor(240, 240, 245) : tinted ? QColor(28, 28, 30, 200) : kSoft, dim = dark ? QColor(255, 255, 255, 150) : tinted ? QColor(28, 28, 30, 110) : kFaint;
+      const QRect inner = r.adjusted(s / 10, 0, -s / 10, 0);
+      if (!code) {
+        QString text;
+        bool muted = false;
+        if (view_ == View::Harmony) {
+          text = QStringLiteral("%1,%2").arg(x - program_->originX).arg(program_->originY - y);
+        } else if (view_ == View::Memory) {
+          text = QString::number(c.value);
+          muted = c.value == 0;
+        } else if (chosen != nullptr) {
+          const auto it = chosen->visits.find(grid->index(x, y));
+          if (it != chosen->visits.end() && it->second != 0) text = QString::number(it->second);
         }
-        default: text = spelling(c, x, y); break;
-      }
-      const QRect inner = r.adjusted(s / 12, 0, -s / 12, 0);
-      const bool muted = (view_ == View::Memory && c.value == 0) || (c.opcode == 0 && view_ != View::Harmony && view_ != View::Memory && view_ != View::Activity);
-      q.setFont(font);
-      if (!text.isEmpty()) {
-        const bool tight = metrics.horizontalAdvance(text) > inner.width();
+        if (!text.isEmpty()) {
+          q.setFont(shrunk(number, text, inner.width()));
+          q.setPen(muted ? dim : strong);
+          q.drawText(inner, Qt::AlignCenter, text);
+        }
+      } else if (c.opcode == 0) {
+        const double radius = std::max(dpr, s * 0.028);
+        q.setPen(Qt::NoPen);
+        q.setBrush(dim);
+        q.drawEllipse(QPointF(r.left() + s / 2.0, r.top() + s / 2.0), radius, radius);
+      } else if (c.opcode >= static_cast<uint16_t>(Op::East) && c.opcode <= static_cast<uint16_t>(Op::NorthEast)) {
+        // Direction changes are drawn as arrows.
+        const double half = std::max(3.0 * dpr, s * 0.14), barb = half * 0.62;
+        q.save();
+        q.translate(r.left() + s / 2.0, r.top() + s / 2.0);
+        q.rotate(45.0 * (c.opcode - static_cast<uint16_t>(Op::East)));
+        q.setPen(QPen(strong, std::max(1.0, s * 0.028), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        q.setBrush(Qt::NoBrush);
+        q.drawLine(QPointF(-half, 0), QPointF(half, 0));
+        q.drawPolyline(QPolygonF({{half - barb, -barb}, {half, 0}, {half - barb, barb}}));
+        q.restore();
+      } else {
+        // The name stands above its arguments, which lose their outer brackets.
+        const QString text = spelling(c, x, y);
         const qsizetype bracket = text.indexOf(QLatin1Char('('));
-        if (tight && roomy && bracket > 0) {
-          // A call too long for one line is split at its bracket. Arguments stay on one line if
-          // they can, and otherwise wrap over up to three.
-          const QString head = text.left(bracket), arguments = text.mid(bracket);
-          QFont split = font;
-          const int least = std::max(static_cast<int>(8 * dpr), static_cast<int>(s * 0.10));
-          const auto lay = [&](int from, int to, qsizetype limit) {
-            QStringList lines;
-            for (int size = std::max(from, to); size >= to; --size) {
-              split.setPixelSize(size);
-              const auto columns = std::max<qsizetype>(2, static_cast<qsizetype>(inner.width() / QFontMetricsF(split).horizontalAdvance(QLatin1Char('0'))));
-              lines = wrapCall(arguments, columns);
-              const bool whole = std::all_of(lines.begin(), lines.end() - 1, [](const QString& l) { return kSeparators.contains(l.back()); });
-              if (head.size() <= columns && lines.size() <= limit && whole) return lines;
-              if (size > to) continue;
-              if (lines.size() > limit) {
-                lines = lines.mid(0, limit);
-                lines.last() = lines.last().left(columns - 1) + QChar(0x2026);
-              }
+        const bool braced = text.startsWith(QLatin1Char('{'));
+        QString head = braced ? QString() : bracket > 0 ? text.left(bracket) : text;
+        const QString tail = braced ? text : bracket > 0 ? text.mid(bracket + 1, text.size() - bracket - 2) : QString();
+        if (tail.isEmpty()) {
+          q.setFont(shrunk(head.size() <= 2 ? glyph : name, head, inner.width()));
+          q.setPen(strong);
+          q.drawText(inner, Qt::AlignCenter, head);
+        } else {
+          QFont bf = body;
+          QStringList lines;
+          const int smallest = std::max(least, static_cast<int>(7 * dpr));
+          for (; bodyLines > 0; bf.setPixelSize(bf.pixelSize() - 1)) {
+            const auto columns = std::max<qsizetype>(2, static_cast<qsizetype>(inner.width() / QFontMetricsF(bf).horizontalAdvance(QLatin1Char('0'))));
+            lines = wrapCall(tail, columns);
+            const bool whole = std::all_of(lines.begin(), lines.end() - 1, [](const QString& l) { return kSeparators.contains(l.back()); });
+            if (lines.size() <= bodyLines && whole) break;
+            if (bf.pixelSize() > smallest) continue;
+            if (lines.size() > bodyLines) {
+              lines = lines.mid(0, bodyLines);
+              lines.last() = lines.last().left(std::max<qsizetype>(1, columns - 1)) + QChar(0x2026);
             }
-            return lines;
-          };
-          QStringList lines = lay(static_cast<int>(s * 0.28), std::max(least, static_cast<int>(s * 0.14)), 1);
-          if (lines.last().endsWith(QChar(0x2026))) lines = lay(static_cast<int>(s * 0.17), least, 3);
-          const QFontMetrics m(split);
-          const QString shown = m.elidedText(head, Qt::ElideRight, inner.width()) + QLatin1Char('\n') + lines.join(QLatin1Char('\n'));
-          if (filled && qGray(back.rgb()) < 110) q.fillRect(m.boundingRect(inner, Qt::AlignCenter, shown).intersected(r), Qt::white);
-          q.setFont(split);
-          q.setPen(Qt::black);
-          q.drawText(inner, Qt::AlignCenter, shown);
-          text.clear();
+            break;
+          }
+          if (bodyLines == 0 && !head.isEmpty()) head += QChar(0x2026);  // it has arguments
+          if (bodyLines == 0 && head.isEmpty()) head = QStringLiteral("{}");
+          const QFont hf = shrunk(name, head, inner.width());
+          const QFontMetrics hm(hf), bm(bf);
+          const int headHeight = head.isEmpty() ? 0 : hm.height(), step = bm.lineSpacing();
+          int top = r.top() + (s - headHeight - static_cast<int>(lines.size()) * step) / 2;
+          if (!head.isEmpty()) {
+            q.setFont(hf);
+            q.setPen(strong);
+            q.drawText(QRect(inner.left(), top, inner.width(), headHeight), Qt::AlignCenter, head);
+            top += headHeight;
+          }
+          q.setFont(bf);
+          q.setPen(head.isEmpty() ? strong : quiet);
+          for (const QString& l : lines) {
+            q.drawText(QRect(inner.left(), top, inner.width(), step), Qt::AlignCenter, l);
+            top += step;
+          }
         }
-      }
-      if (!text.isEmpty()) {
-        const bool tight = metrics.horizontalAdvance(text) > inner.width();
-        const QFontMetrics used = tight ? QFontMetrics(small) : metrics;
-        if (tight) q.setFont(small);
-        const QString shown = used.elidedText(text, Qt::ElideRight, inner.width());
-        const bool darkBack = filled && qGray(back.rgb()) < 110;
-        if (darkBack && !muted) {
-          const QRect tag = used.boundingRect(inner, Qt::AlignCenter, shown).adjusted(-s / 16, 0, s / 16, 0).intersected(r);
-          q.fillRect(tag, Qt::white);
-        }
-        q.setPen(muted && !filled ? QColor(150, 150, 150) : QColor(Qt::black));
-        q.drawText(inner, Qt::AlignCenter, shown);
       }
       if (roomy && c.colour != kGrey) {  // the colour is always written as well
         q.setFont(small);
+        const QFontMetrics sm(small);
+        int left = r.left() + s / 14;
+        const int topEdge = r.top() + s / 18;
+        if (view_ != View::Colour && c.colour != kWhite) {
+          const int side = sm.ascent() - static_cast<int>(dpr);
+          q.setPen(Qt::NoPen);
+          q.setBrush(paletteColour(c.colour));
+          q.drawRoundedRect(QRectF(left, topEdge + (sm.height() - side) / 2.0, side, side), side * 0.25, side * 0.25);
+          left += side + static_cast<int>(3 * dpr);
+        }
         const QString tag = c.colour == kWhite ? QStringLiteral("W") : QStringLiteral("%1.%2").arg(hueOf(c.colour)).arg(lightOf(c.colour));
-        const QRect at = QFontMetrics(small).boundingRect(r.adjusted(s / 16, s / 32, 0, 0), Qt::AlignLeft | Qt::AlignTop, tag);
-        if (filled && qGray(back.rgb()) < 110) q.fillRect(at, Qt::white);
-        q.setPen(Qt::black);
-        q.drawText(r.adjusted(s / 16, s / 32, 0, 0), Qt::AlignLeft | Qt::AlignTop, tag);
+        q.setPen(dark ? QColor(255, 255, 255, 215) : quiet);
+        q.drawText(QRect(left, topEdge, s, sm.height()), Qt::AlignLeft | Qt::AlignVCenter, tag);
       }
     }
 
   q.setBrush(Qt::NoBrush);
   if (state_.machine)
     for (const Edit& e : state_.machine->edits) {  // queued but not yet in effect
-      q.setPen(QPen(Qt::black, std::max(1, static_cast<int>(dpr)), Qt::DashLine));
-      q.drawRect(rect(e.x, e.y).adjusted(2, 2, -3, -3));
+      q.setPen(QPen(QColor(180, 83, 9), std::max(1.0, 1.5 * dpr), Qt::DashLine));
+      q.drawRoundedRect(QRectF(rect(e.x, e.y)).adjusted(3 * dpr, 3 * dpr, -2 * dpr, -2 * dpr), s * 0.06, s * 0.06);
     }
   for (const auto& [x, y] : breakpoints_) {
     const QRect r = rect(x, y);
-    const int m = std::max(4, s / 5);
-    const QRect mark(r.right() - m, r.top() + 1, m, m);
-    q.fillRect(mark, Qt::black);
+    const double d = std::max(5.0, s / 5.5), gap = std::max(2.0, s / 16.0);
+    const QRectF mark(r.right() - d - gap, r.bottom() - d - gap, d, d);
+    q.setPen(Qt::NoPen);
+    q.setBrush(kAlert);
+    q.drawEllipse(mark);
     if (roomy) {
-      q.setFont(small);
+      q.setFont(badge);
       q.setPen(Qt::white);
       q.drawText(mark, Qt::AlignCenter, QStringLiteral("B"));
     }
   }
 
-  // Walkers. Several on one cell are fanned out and counted.
+  // Walkers: an outline round the cell and a badge with the ID and heading. Several on one
+  // cell share the outline and line their badges up.
   if (state_.machine) {
     std::map<std::pair<int, int>, std::vector<const Walker*>> places;
     for (const Walker& w : state_.machine->walkers)
       if (w.status == Status::Active || w.id == walker_)
         if (w.x >= x0 && w.x <= x1 && w.y >= y0 && w.y <= y1) places[{w.x, w.y}].push_back(&w);
-    q.setRenderHint(QPainter::Antialiasing, true);
-    for (const auto& [at, here] : places) {
+    for (auto& [at, here] : places) {
+      std::stable_sort(here.begin(), here.end(), [this](const Walker* a, const Walker* b) { return a->id == walker_ && b->id != walker_; });
       const QRect r = rect(at.first, at.second);
+      const bool mine = here.front()->id == walker_;
+      const bool live = std::any_of(here.begin(), here.end(), [](const Walker* w) { return w->status == Status::Active; });
+      const QColor ink = isDark(background(grid->at(at.first, at.second))) ? QColor(Qt::white) : kInk;
+      const double inset = std::max(2.5 * dpr, s * 0.04);
+      q.setBrush(Qt::NoBrush);
+      q.setPen(QPen(mine ? ink : QColor(128, 128, 136), std::max(1.0, (mine ? 2.0 : 1.25) * dpr), live ? Qt::SolidLine : Qt::DashLine));
+      q.drawRoundedRect(QRectF(r.left() + 1 + inset, r.top() + 1 + inset, s - 1 - 2 * inset, s - 1 - 2 * inset), s * 0.07, s * 0.07);
+      const auto pointer = [&](QPointF where, double length, int dir, const QColor& fill) {
+        q.save();
+        q.translate(where);
+        q.rotate(45.0 * dir);
+        q.setBrush(fill);
+        q.drawPolygon(QPolygonF({{length, 0}, {-length * 0.7, -length * 0.8}, {-length * 0.7, length * 0.8}}));
+        q.restore();
+      };
+      if (!roomy) {
+        q.setPen(QPen(ink, std::max(1.0, dpr)));
+        pointer(QPointF(r.left() + s / 2.0, r.top() + s / 2.0), s * 0.2, here.front()->dir, mine ? ink : QColor(Qt::white));
+        continue;
+      }
+      q.setFont(badge);
+      const QFontMetricsF pm(badge);
+      const double height = pm.height() + 2 * dpr, arrow = height * 0.3;
+      const double top = r.top() + 1 + inset + 3 * dpr;
+      double right = r.right() - inset - 3 * dpr;
       const size_t shown = std::min<size_t>(here.size(), 3);
       for (size_t i = 0; i < shown; ++i) {
         const Walker& w = *here[i];
-        const double size = s * 0.17;
-        const QPointF c(r.left() + s * (0.80 - 0.27 * static_cast<double>(i)), r.top() + s * 0.80);
-        q.save();
-        q.translate(c);
-        q.rotate(45.0 * w.dir);
-        const QPolygonF arrow({{size, 0}, {-size * 0.8, -size * 0.8}, {-size * 0.35, 0}, {-size * 0.8, size * 0.8}});
-        q.setPen(QPen(Qt::black, std::max(1.0, dpr)));
-        q.setBrush(w.status != Status::Active ? QBrush(QColor(190, 190, 190)) : w.id == walker_ ? QBrush(Qt::black) : QBrush(Qt::white));
-        q.drawPolygon(arrow);
-        q.restore();
-        if (roomy) {
-          q.setFont(small);
-          QString label = QString::number(w.id);
-          if (view_ == View::State) label += w.status != Status::Active ? QStringLiteral(" end") : w.block != Block::None ? QStringLiteral(" ") + QString::fromUtf8(blockName(w.block).data(), static_cast<qsizetype>(blockName(w.block).size())) : QString();
-          const QRect box = QFontMetrics(small).boundingRect(label).adjusted(-2, 0, 2, 0);
-          QRect place(static_cast<int>(c.x()) - box.width() / 2, r.top() + s / 16 + static_cast<int>(i) * box.height(), box.width(), box.height());
-          if (place.right() > r.right()) place.moveRight(r.right() - 1);
-          q.fillRect(place, Qt::white);
-          q.setPen(Qt::black);
-          q.drawText(place, Qt::AlignCenter, label);
-        }
+        QString label = QString::number(w.id);
+        if (view_ == View::State) label += w.status != Status::Active ? QStringLiteral(" end") : w.block != Block::None ? QStringLiteral(" ") + QString::fromUtf8(blockName(w.block).data(), static_cast<qsizetype>(blockName(w.block).size())) : QString();
+        const double width = pm.horizontalAdvance(label) + 2 * arrow + height * 1.1;
+        const QRectF pill(right - width, top, width, height);
+        const bool own = w.id == walker_, active = w.status == Status::Active;
+        const QColor fill = !active ? QColor(206, 206, 212) : own ? kInk : QColor(Qt::white);
+        const QColor fore = active && own ? QColor(Qt::white) : kInk;
+        q.setPen(QPen(ink == kInk ? (active ? kInk : QColor(150, 150, 158)) : QColor(Qt::white), std::max(1.0, dpr)));
+        q.setBrush(fill);
+        q.drawRoundedRect(pill, height / 2, height / 2);
+        q.setPen(Qt::NoPen);
+        const double tip = pill.left() + height * 0.45 + arrow;
+        pointer(QPointF(tip, pill.center().y()), arrow, w.dir, fore);
+        q.setPen(fore);
+        q.drawText(QRectF(tip + arrow, pill.top(), pill.right() - tip - arrow - height * 0.3, height), Qt::AlignCenter, label);
+        right = pill.left() - 2 * dpr;
       }
-      if (here.size() > shown && roomy) {
-        q.setFont(small);
-        q.setPen(Qt::black);
-        q.drawText(r.adjusted(s / 16, 0, 0, -s / 16), Qt::AlignLeft | Qt::AlignBottom, QStringLiteral("+%1").arg(here.size() - shown));
+      if (here.size() > shown) {
+        q.setPen(ink);
+        q.drawText(QRectF(r.left(), top, right - r.left() - 2 * dpr, height), Qt::AlignRight | Qt::AlignVCenter, QStringLiteral("+%1").arg(here.size() - shown));
       }
-      if (view_ == View::Harmony && chosen != nullptr && roomy && at.first == chosen->x && at.second == chosen->y) {
+      if (view_ == View::Harmony && chosen != nullptr && at.first == chosen->x && at.second == chosen->y) {
         const bool absolute = chosen->mode == Mode::Absolute;
         const int64_t f = absolute ? chosen->x - state_.program->originX + chosen->u : chosen->u;
         const int64_t o = absolute ? state_.program->originY - chosen->y + chosen->z : chosen->z;
-        q.setFont(small);
-        const QString label = QStringLiteral("F%1 O%2").arg(f).arg(o);
-        const QRect box = QFontMetrics(small).boundingRect(r.adjusted(s / 16, 0, 0, -s / 16), Qt::AlignLeft | Qt::AlignBottom, label);
-        q.fillRect(box, Qt::white);
-        q.setPen(Qt::black);
-        q.drawText(box, Qt::AlignCenter, label);
+        q.setPen(kInk);
+        q.drawText(QRectF(r).adjusted(inset + 4 * dpr, 0, 0, -inset - 2 * dpr), Qt::AlignLeft | Qt::AlignBottom, QStringLiteral("F%1 O%2").arg(f).arg(o));
       }
     }
-    q.setRenderHint(QPainter::Antialiasing, false);
   }
+  q.setRenderHint(QPainter::Antialiasing, false);
 
-  // Selection: a double outline, heavier when the grid has focus.
+  // Selection: a coloured outline with a white inner line, so it shows on any cell colour.
   const QRect chosenCells = selection();
   const QRect area(rect(chosenCells.left(), chosenCells.top()).topLeft(), QSize(chosenCells.width() * s + 1, chosenCells.height() * s + 1));
-  const int weight = std::max(1, static_cast<int>((hasFocus() ? 2 : 1) * dpr));
+  const bool several = chosenCells.width() * chosenCells.height() > 1;
+  const QColor mark = hasFocus() ? kAccent : QColor(138, 148, 170);
+  const int weight = std::max(1, static_cast<int>(2 * dpr));
   const auto frame = [&](QRect r, int t, const QColor& colour) {
     q.fillRect(r.left(), r.top(), r.width(), t, colour);
     q.fillRect(r.left(), r.bottom() - t + 1, r.width(), t, colour);
     q.fillRect(r.left(), r.top(), t, r.height(), colour);
     q.fillRect(r.right() - t + 1, r.top(), t, r.height(), colour);
   };
-  frame(area, weight, Qt::black);
+  if (several) q.fillRect(area, QColor(kAccent.red(), kAccent.green(), kAccent.blue(), 20));
+  frame(area, weight, mark);
   frame(area.adjusted(weight, weight, -weight, -weight), std::max(1, weight / 2), Qt::white);
-  if (chosenCells.width() * chosenCells.height() > 1) {
-    const QRect r = rect(cursor_.x(), cursor_.y()).adjusted(3 * weight, 3 * weight, -3 * weight, -3 * weight);
-    frame(r, std::max(1, weight / 2), Qt::black);
-  }
+  if (several) frame(rect(cursor_.x(), cursor_.y()).adjusted(2 * weight, 2 * weight, -2 * weight + 1, -2 * weight + 1), std::max(1, weight / 2), mark);
 }
 
 }  // namespace helix::editor

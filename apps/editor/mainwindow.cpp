@@ -34,11 +34,14 @@
 #include "helix/tuning.hpp"
 #include "completer.hpp"
 #include "reference.hpp"
+#include "theme.hpp"
 
 namespace helix::editor {
 namespace {
 
 QString text(std::string_view s) { return QString::fromUtf8(s.data(), static_cast<qsizetype>(s.size())); }
+
+constexpr int kBarHeight = 36;  // the view tabs and the panel tabs share one line
 
 bool isTextEntry(const QWidget* w) {
   if (w == nullptr) return false;
@@ -50,6 +53,7 @@ bool isTextEntry(const QWidget* w) {
 }  // namespace
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
+  applyTheme();
   resize(1280, 720);
   source_ = new QPlainTextEdit;
   source_->setFont(fixedFont());
@@ -57,6 +61,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   source_->setTabChangesFocus(true);
   source_->setAccessibleName(tr("Source text"));
   document_ = new Document(source_->document(), this);
+  highlightSource(source_->document());
   confirmDiscard = [this] {
     QMessageBox box(QMessageBox::Warning, tr("Unsaved changes"), tr("Save the changes to this document first?"),
                     QMessageBox::Save | QMessageBox::Discard | QMessageBox::Cancel, this);
@@ -126,7 +131,6 @@ void MainWindow::buildCentre() {
     auto* b = new QToolButton;
     b->setText(label);
     b->setToolTip(tip);
-    b->setAutoRaise(true);
     b->setFocusPolicy(Qt::NoFocus);
     connect(b, &QToolButton::clicked, this, std::forward<decltype(slot)>(slot));
     return b;
@@ -138,21 +142,26 @@ void MainWindow::buildCentre() {
   });
   play_->setMinimumWidth(play_->fontMetrics().horizontalAdvance(tr("Pause")) + 20);
   auto* top = new QHBoxLayout;
-  top->setSpacing(2);
+  top->setSpacing(4);
+  top->setContentsMargins(4, 0, 0, 0);
+  views_->setFixedHeight(kBarHeight);
   top->addWidget(views_);
   top->addStretch(1);
   top->addWidget(play_);
   top->addWidget(button(tr("Step"), tr("Step one instruction (Return)"), [this] { step(); }));
   top->addWidget(button(tr("Reset"), tr("Reset to the start (R)"), [this] { reset(); }));
   top->addWidget(connect_);
-  top->addSpacing(6);
+  top->addSpacing(8);
   left->addLayout(top);
+  left->addWidget(rule(false));
   left->addWidget(canvas_, 1);
   across->addLayout(left, 1);
 
   panels_ = new QTabWidget;
   panels_->setFixedWidth(372);
   panels_->setDocumentMode(true);
+  panels_->setUsesScrollButtons(false);
+  panels_->tabBar()->setFixedHeight(kBarHeight);
   buildInspector();
   buildState();
   auto* sourceTab = new QWidget;
@@ -175,6 +184,7 @@ void MainWindow::buildCentre() {
   log_->setTabChangesFocus(true);
   log_->setAccessibleName(tr("Event log"));
   panels_->addTab(log_, tr("Log"));
+  across->addWidget(rule(true));
   across->addWidget(panels_);
   setCentralWidget(centre);
 

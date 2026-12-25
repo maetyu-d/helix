@@ -1,5 +1,5 @@
 set(CMAKE_AUTOMOC ON)
-add_library(helix_editor_ui STATIC engine.cpp engine.hpp document.cpp document.hpp canvas.cpp canvas.hpp mainwindow.cpp mainwindow.hpp reference.cpp reference.hpp completer.cpp completer.hpp)
+add_library(helix_editor_ui STATIC engine.cpp engine.hpp document.cpp document.hpp canvas.cpp canvas.hpp mainwindow.cpp mainwindow.hpp reference.cpp reference.hpp completer.cpp completer.hpp theme.cpp theme.hpp)
 target_include_directories(helix_editor_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(helix_editor_ui PUBLIC helix_sc Qt6::Widgets PRIVATE helix_options)
 target_compile_definitions(helix_editor_ui PUBLIC QT_NO_KEYWORDS)
