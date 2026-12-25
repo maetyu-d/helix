@@ -6,10 +6,12 @@
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QScrollBar>
 #include <QToolTip>
 #include "reference.hpp"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <set>
@@ -337,7 +339,7 @@ void Canvas::focusOutEvent(QFocusEvent* e) { QAbstractScrollArea::focusOutEvent(
 
 // ---- Painting ----------------------------------------------------------------------------
 
-// A move across a seam or a jump is drawn as two stubs with end marks.
+// Topology draws arrows where walkers crossed from cell to cell and leaves the labels clear.
 void Canvas::paintPaths(QPainter& q, int s, int ox, int oy, double dpr) {
   q.setRenderHint(QPainter::Antialiasing, true);
   if (view_ != View::Topology) {
@@ -365,24 +367,78 @@ void Canvas::paintPaths(QPainter& q, int s, int ox, int oy, double dpr) {
     q.setRenderHint(QPainter::Antialiasing, false);
     return;
   }
-  const auto centre = [&](const Coordinate& c) { return QPointF((c.x + 0.5) * s - ox, (c.y + 0.5) * s - oy); };
-  for (const PathStep& p : path_) {
-    if (p.from == p.to) continue;
-    const bool mine = p.walker == walker_;
-    q.setPen(QPen(mine ? kInk : QColor(160, 160, 168), std::max(1.0, (mine ? 2 : 1) * dpr)));
-    const int dx = p.to.x - p.from.x, dy = p.to.y - p.from.y;
-    const QPointF a = centre(p.from), b = centre(p.to);
-    if (std::abs(dx) <= 2 && std::abs(dy) <= 2) {
-      q.drawLine(a, b);
-    } else {
-      const double length = std::hypot(dx, dy), ux = -dx / length * s * 0.45, uy = -dy / length * s * 0.45;
-      q.drawLine(a, a + QPointF(ux, uy));
-      q.drawLine(b, b - QPointF(ux, uy));
-      const double m = s * 0.07;
-      q.drawRect(QRectF(a.x() + ux - m, a.y() + uy - m, 2 * m, 2 * m));
-      q.drawRect(QRectF(b.x() - ux - m, b.y() - uy - m, 2 * m, 2 * m));
+  // Each move is drawn once however often it was made, the selected walker's on top.
+  using Move = std::array<int32_t, 4>;
+  std::set<Move> moves[2];
+  for (const PathStep& p : path_)
+    if (p.from != p.to) moves[p.walker == walker_].insert({p.from.x, p.from.y, p.to.x, p.to.y});
+  const Grid* grid = shownGrid();
+  // The shortest way along one axis: a move that is shorter across the edge went across it.
+  const bool wraps = program_ && program_->boundary == Boundary::Wrap;
+  const auto shortest = [&](int d, int size) {
+    if (!wraps || std::abs(d) <= 1) return d;
+    const int over = d > 0 ? d - size : d + size;
+    return std::abs(over) <= 1 || (std::abs(over) == 2 && std::abs(d) > 2) ? over : d;
+  };
+  for (int own = 0; own < 2; ++own) {
+    const QColor ink = own ? kInk : QColor(128, 128, 136);
+    const double weight = std::max(1.0, (own ? 2.0 : 1.25) * dpr), head = std::max(2.5 * dpr, s * (own ? 0.075 : 0.06));
+    const QPen line(ink, weight, Qt::SolidLine, Qt::FlatCap);
+    const auto arrow = [&](QPointF from, QPointF bend, QPointF to) {
+      const double length = std::max(1e-6, std::hypot(to.x() - bend.x(), to.y() - bend.y()));
+      const QPointF along = (to - bend) / length, across(-along.y(), along.x()), base = to - along * head * 1.5;
+      QPainterPath curve(from);
+      curve.quadTo(bend, base);
+      q.setPen(line);
+      q.setBrush(Qt::NoBrush);
+      q.drawPath(curve);
+      q.setPen(Qt::NoPen);
+      q.setBrush(ink);
+      q.drawPolygon(QPolygonF({to, base + across * head, base - across * head}));
+    };
+    for (const Move& m : moves[own]) {
+      const QPointF a((m[0] + 0.5) * s - ox, (m[1] + 0.5) * s - oy), b((m[2] + 0.5) * s - ox, (m[3] + 0.5) * s - oy);
+      const int rawX = m[2] - m[0], rawY = m[3] - m[1];
+      const bool jump = grid->at(m[0], m[1]).opcode == static_cast<uint16_t>(Op::Jump);
+      int dx = jump ? rawX : shortest(rawX, grid->width()), dy = jump ? rawY : shortest(rawY, grid->height());
+      // A walker goes one cell, or two in a straight line. Anything else landed directly.
+      if (std::max(std::abs(dx), std::abs(dy)) > 1 && (dx % 2 != 0 || dy % 2 != 0)) { dx = rawX; dy = rawY; }
+      const bool seam = dx != rawX || dy != rawY;
+      if (s < 14 * dpr) {  // no labels at this size, so plain lines read best
+        q.setPen(line);
+        if (!seam && std::abs(dx) <= 2 && std::abs(dy) <= 2) q.drawLine(a, b);
+        continue;
+      }
+      const double length = std::hypot(dx, dy);
+      const QPointF along(dx / length, dy / length), across(-along.y(), along.x());
+      // Moves both ways between two cells pass side by side.
+      const bool both = moves[0].count({m[2], m[3], m[0], m[1]}) != 0 || moves[1].count({m[2], m[3], m[0], m[1]}) != 0;
+      const QPointF aside = both ? across * s * 0.09 : QPointF();
+      if (!seam && !jump && std::abs(dx) <= 1 && std::abs(dy) <= 1) {
+        const QPointF middle = (a + b) / 2 + aside;
+        arrow(middle - along * s * 0.13, middle, middle + along * s * 0.13);
+      } else if (!seam && !jump && std::abs(dx) <= 2 && std::abs(dy) <= 2) {
+        // A skip bows round the label of the cell it passes over.
+        const QPointF from = a + along * s * 0.38, to = b - along * s * 0.38, bend = (a + b) / 2 - across * s * 0.72;
+        arrow(from, bend, to);
+      } else {
+        // Out through one edge and in through another: a bar for the edge of the grid, a ring for a jump.
+        const QPointF edge = along * s * 0.5 / std::max(std::abs(along.x()), std::abs(along.y()));
+        const auto mark = [&](QPointF at) {
+          q.setPen(line);
+          q.setBrush(Qt::white);
+          if (seam) q.drawLine(at - across * s * 0.1, at + across * s * 0.1);
+          else q.drawEllipse(at, s * 0.045, s * 0.045);
+        };
+        const QPointF out = a + edge + aside, in = b - edge + aside;
+        arrow(out - along * s * 0.17, out - along * s * 0.1, out - along * s * 0.05);
+        mark(out - along * s * 0.03);
+        arrow(in + along * s * 0.03, in + along * s * 0.1, in + along * s * 0.16);
+        mark(in + along * s * 0.03);
+      }
     }
   }
+  q.setBrush(Qt::NoBrush);
   q.setRenderHint(QPainter::Antialiasing, false);
 }
 
@@ -481,6 +537,10 @@ void Canvas::paintEvent(QPaintEvent*) {
     return f;
   };
   const qsizetype bodyLines = s >= 56 * dpr ? 3 : s >= 36 * dpr ? 2 : s >= 24 * dpr ? 1 : 0;
+  const bool topology = view_ == View::Topology;  // names only, so the arrows between cells stay clear
+  std::set<std::pair<int, int>> walked;
+  if (topology)
+    for (const PathStep& p : path_) { walked.insert({p.from.x, p.from.y}); walked.insert({p.to.x, p.to.y}); }
   const bool code = view_ != View::Harmony && view_ != View::Memory && view_ != View::Activity;
 
   // A cell with a walker badge keeps its top clear: one line fewer of arguments.
@@ -498,7 +558,9 @@ void Canvas::paintEvent(QPaintEvent*) {
       const bool dark = isDark(background(c));
       const bool tinted = view_ == View::Colour && c.colour != kGrey && c.colour != kWhite;
       const QColor strong = dark ? QColor(Qt::white) : kInk, quiet = dark ? QColor(240, 240, 245) : tinted ? QColor(28, 28, 30, 200) : kSoft, dim = dark ? QColor(255, 255, 255, 150) : tinted ? QColor(28, 28, 30, 110) : kFaint;
-      const QRect inner = r.adjusted(s / 10, 0, -s / 10, 0);
+      const bool passed = !topology || walked.empty() || walked.count({x, y}) != 0;  // others are lighter in weight and tone
+      const int margin = topology ? s * 19 / 100 : s / 10;
+      const QRect inner = r.adjusted(margin, 0, -margin, 0);
       if (!code) {
         QString text;
         bool muted = false;
@@ -527,7 +589,7 @@ void Canvas::paintEvent(QPaintEvent*) {
         q.save();
         q.translate(r.left() + s / 2.0, r.top() + s / 2.0);
         q.rotate(45.0 * (c.opcode - static_cast<uint16_t>(Op::East)));
-        q.setPen(QPen(strong, std::max(1.0, s * 0.028), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        q.setPen(QPen(passed ? strong : kFaint, std::max(1.0, s * (passed ? 0.028 : 0.014)), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
         q.setBrush(Qt::NoBrush);
         q.drawLine(QPointF(-half, 0), QPointF(half, 0));
         q.drawPolyline(QPolygonF({{half - barb, -barb}, {half, 0}, {half - barb, barb}}));
@@ -535,6 +597,16 @@ void Canvas::paintEvent(QPaintEvent*) {
       } else {
         // The name stands above its arguments, which lose their outer brackets.
         const QString text = spelling(c, x, y);
+        if (topology) {
+          const qsizetype end = text.indexOf(QLatin1Char('('));
+          const QString title = text.startsWith(QLatin1Char('{')) ? QStringLiteral("{}") : end > 0 ? text.left(end) : text;
+          QFont tf = title.size() <= 2 ? glyph : name;
+          if (!passed) tf.setWeight(QFont::Normal);
+          q.setFont(shrunk(tf, title, inner.width()));
+          q.setPen(passed ? strong : kSoft);
+          q.drawText(inner, Qt::AlignCenter, title);
+          continue;
+        }
         const qsizetype bracket = text.indexOf(QLatin1Char('('));
         const bool braced = text.startsWith(QLatin1Char('{'));
         QString head = braced ? QString() : bracket > 0 ? text.left(bracket) : text;
@@ -580,7 +652,7 @@ void Canvas::paintEvent(QPaintEvent*) {
           }
         }
       }
-      if (roomy && c.colour != kGrey) {  // the colour is always written as well
+      if (roomy && !topology && c.colour != kGrey) {  // the colour is always written as well
         q.setFont(small);
         const QFontMetrics sm(small);
         int left = r.left() + s / 14;
@@ -634,7 +706,7 @@ void Canvas::paintEvent(QPaintEvent*) {
       const double inset = std::max(2.5 * dpr, s * 0.04);
       q.setBrush(Qt::NoBrush);
       q.setPen(QPen(mine ? ink : QColor(128, 128, 136), std::max(1.0, (mine ? 2.0 : 1.25) * dpr), live ? Qt::SolidLine : Qt::DashLine));
-      q.drawRoundedRect(QRectF(r.left() + 1 + inset, r.top() + 1 + inset, s - 1 - 2 * inset, s - 1 - 2 * inset), s * 0.07, s * 0.07);
+      if (!topology || !roomy) q.drawRoundedRect(QRectF(r.left() + 1 + inset, r.top() + 1 + inset, s - 1 - 2 * inset, s - 1 - 2 * inset), s * 0.07, s * 0.07);
       const auto pointer = [&](QPointF where, double length, int dir, const QColor& fill) {
         q.save();
         q.translate(where);
@@ -660,6 +732,7 @@ void Canvas::paintEvent(QPaintEvent*) {
         QString label = walkerName(w.id);
         if (label.isEmpty() || view_ == View::State || pm.horizontalAdvance(label) + height * 1.7 > (right - r.left()) * (shown == 1 ? 0.9 : 0.45)) label = QString::number(w.id);
         if (view_ == View::State) label += w.status != Status::Active ? QStringLiteral(" end") : w.block != Block::None ? QStringLiteral(" ") + QString::fromUtf8(blockName(w.block).data(), static_cast<qsizetype>(blockName(w.block).size())) : QString();
+        if (topology && w.status != Status::Active) label += QStringLiteral(" end");
         const double width = pm.horizontalAdvance(label) + 2 * arrow + height * 1.1;
         const QRectF pill(right - width, top, width, height);
         const bool own = w.id == walker_, active = w.status == Status::Active;

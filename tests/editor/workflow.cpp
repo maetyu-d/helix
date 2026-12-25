@@ -377,7 +377,7 @@ TEST(editor, timestep_run_and_pause) {
   CHECK_EQ(r.machine().walkers[0].x, 1);
   r.key(Qt::Key_Space);
   REQUIRE(r.until([&] { return r.steps() > 60; }));
-  CHECK_EQ(r.label("transport"), QStringLiteral("Playing"));
+  CHECK(r.until([&] { return r.label("transport") == QStringLiteral("Playing"); }));  // the label follows the engine
   r.key(Qt::Key_Space);
   REQUIRE(r.until([&] { return r.label("transport") == QStringLiteral("Stopped"); }));
   QTest::qWait(60);
@@ -752,6 +752,30 @@ TEST(editor, views_paint) {
     QTest::qWait(30);
     CHECK(r.w.grab().save(QDir(shots).filePath(QStringLiteral("panel-") + panels->tabText(i) + ".png")));
   }
+}
+
+// Paths mark the borders between cells and leave the middle, where the labels are, clear.
+TEST(editor, topology_labels_clear) {
+  Rig r(grid("size 4 2\nwalker A 0 0 E FREE\n", "  . . . .\n  . . . .\n"));
+  for (int i = 0; i < 6; ++i) {
+    const uint64_t before = r.steps();
+    r.key(Qt::Key_Return);
+    REQUIRE(r.until([&] { return r.steps() != before; }));
+  }
+  Canvas& c = r.w.canvas();
+  REQUIRE(r.until([&] { return c.path().size() == 6; }));
+  c.setCursorCell({0, 1});
+  c.setView(View::Topology);
+  const QImage image = c.viewport()->grab().toImage();
+  const double dpr = image.devicePixelRatio();
+  const int cell = c.cellSize();
+  const auto dark = [&](QPoint p) { return qGray(image.pixel(QPoint(static_cast<int>(p.x() * dpr), static_cast<int>(p.y() * dpr)))) < 100; };
+  for (int x = 0; x < 4; ++x) {
+    CHECK(!dark(c.cellCentre(x, 0) + QPoint(cell / 5, 0)));
+    CHECK(!dark(c.cellCentre(x, 0) - QPoint(cell / 5, 0)));
+  }
+  for (int x = 0; x < 3; ++x) CHECK(dark(c.cellCentre(x, 0) + QPoint(cell / 2, 0)));
+  for (int x = 1; x < 3; ++x) CHECK(!dark(c.cellCentre(x, 1) + QPoint(cell / 2, 0)));
 }
 
 TEST(editor, large_grid) {

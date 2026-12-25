@@ -55,7 +55,8 @@ Choices made where the specification was silent or allowed several readings.
 - The editor uses Qt's Fusion style with one light palette on every platform, so it looks the same everywhere.
 - A cell shows its instruction name above its arguments. Every cell uses the same two type sizes. Arguments that cannot fit end in an ellipsis; the Cell panel has the full text.
 - A walker is an outline round its cell plus a badge with its ID and a heading arrow. The selected walker has the heavy outline and the filled badge. An ended walker has a dashed outline.
-- Outside Topology the selected walker's last three cells carry fading outlines. Path lines over the labels are drawn only in Topology.
+- Outside Topology the selected walker's last three cells carry fading outlines. Topology draws the recorded paths of every walker instead.
+- Topology shows instruction names without arguments or colour tags. An arrow on the border between two cells means a walker crossed there; the middle of a cell stays clear for its name. Each move is drawn once, the selected walker's heavier. An arrow against a bar left or entered across the edge of the grid, an arrow against a ring is a jump, and a curve is a skip. Cells no walker has reached are lighter in weight and tone.
 - Direction instructions are drawn as arrows. Their spelling in the source and the Cell panel does not change.
 - A grid smaller than the view is centred, with a soft shadow and its row and column numbers round it. The numbers of the selection are bold and blue.
 - The transport buttons carry drawn icons beside their labels. The status strip starts with a mark whose shape follows the transport: a triangle while playing, a diamond at a breakpoint, deadlock or limit, a hollow square otherwise.
