@@ -112,6 +112,8 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 `examples/live/round.hlx` was played once the same way, with `--until 49920`: 183 notes, none late, nothing left behind. The user heard the three voices enter one after another.
 
+`examples/live/euclid.hlx` was played once the same way, with `--until 53760`: 285 notes, none late, nothing left behind. The user heard three different rhythms. Changing a `let` line during live sound has not been tried.
+
 Run by hand the same day from the command line, against scsynth playing into a silent virtual device. These projects are not kept in the repository.
 
 | Case | Outcome |
