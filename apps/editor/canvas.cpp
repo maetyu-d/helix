@@ -2,6 +2,7 @@
 
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QContextMenuEvent>
 #include <QHelpEvent>
 #include <QKeyEvent>
 #include <QPainter>
@@ -168,6 +169,20 @@ bool Canvas::viewportEvent(QEvent* e) {
     return true;
   }
   return QAbstractScrollArea::viewportEvent(e);
+}
+
+// A right-click acts on the cell under it, or on the selection if it is inside one.
+void Canvas::contextMenuEvent(QContextMenuEvent* e) {
+  if (!program_) return;
+  QPoint where = e->globalPos();
+  if (e->reason() == QContextMenuEvent::Mouse) {
+    const QPoint o = origin(), cell = cellAt(e->pos());
+    if (e->pos().x() < o.x() || e->pos().y() < o.y() || cell.x() >= program_->width || cell.y() >= program_->height) return;
+    if (!selection().contains(cell)) setCursorCell(cell);
+  } else {
+    where = viewport()->mapToGlobal(origin() + cursor_ * cell_ + QPoint(cell_ / 2, cell_ / 2));
+  }
+  Q_EMIT menuRequested(where);
 }
 
 // ---- Navigation --------------------------------------------------------------------------

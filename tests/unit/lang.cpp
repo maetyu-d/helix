@@ -184,6 +184,31 @@ TEST(expr, ramp_bounce) {
   CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Ramp, 0}}, false}));
   CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Bounce, 0}}, false}));
 }
+TEST(expr, scale_steps) {
+  // Semitones of step i, as 7 per fifth and 12 per octave.
+  const auto semitones = [](int step, int mode) {
+    const std::string args = "(" + std::to_string(step) + "," + std::to_string(mode) + ")";
+    return eval("fifths" + args) * 7 + eval("octaves" + args) * 12;
+  };
+  const int major[7] = {0, 2, 4, 5, 7, 9, 11}, minor[7] = {0, 2, 3, 5, 7, 8, 10}, dorian[7] = {0, 2, 3, 5, 7, 9, 10};
+  for (int i = -14; i < 21; ++i) {
+    const int r = ((i % 7) + 7) % 7, q = (i - r) / 7;
+    CHECK_EQ(semitones(i, 0), major[r] + 12 * q);
+    CHECK_EQ(semitones(i, 5), minor[r] + 12 * q);
+    CHECK_EQ(semitones(i, 1), dorian[r] + 12 * q);
+    CHECK_EQ(semitones(i, 7), semitones(i, 0));
+    CHECK_EQ(semitones(i, -2), semitones(i, 5));
+  }
+  for (int m = 0; m < 7; ++m) CHECK_EQ(eval("fifths(0," + std::to_string(m) + ")|octaves(0," + std::to_string(m) + ")"), 0);
+  CHECK_EQ(eval("fifths(4,0)"), 1);
+  CHECK_EQ(eval("octaves(7,0)"), 1);
+  CHECK_EQ(eval("fifths(0x7fffffff,6)"), -5);  // step 1 of locrian is a semitone up
+  CHECK(eval("octaves(-0x7fffffff-1,0)") < 0);
+  CHECK(exprError("fifths(1)") == Code::ARITY);
+  CHECK(exprError("octaves(1,2,3)") == Code::ARITY);
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::ScaleFifths, 0}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::ScaleOctaves, 0}}, false}));
+}
 TEST(source, lets_can_be_written_out) {
   const auto c = compile("helix 0.1\nsize 3 1\nwalker A 0 0 E FREE\nlet one 1 + 2\nlet two one*r1\ngrid {\n  WAIT(two+(1)) {one} WAIT(4)\n}\n");
   REQUIRE(c.program != nullptr);

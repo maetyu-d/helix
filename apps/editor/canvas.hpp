@@ -48,6 +48,7 @@ class Canvas : public QAbstractScrollArea {
   void cursorChanged();
   void viewChanged();
   void editRequested();
+  void menuRequested(const QPoint& globalPosition);
 
  protected:
   void paintEvent(QPaintEvent* e) override;
@@ -61,6 +62,7 @@ class Canvas : public QAbstractScrollArea {
   void focusInEvent(QFocusEvent* e) override;
   void focusOutEvent(QFocusEvent* e) override;
   bool viewportEvent(QEvent* e) override;
+  void contextMenuEvent(QContextMenuEvent* e) override;
 
  private:
   void paintPaths(QPainter& q, int s, int ox, int oy, double dpr);

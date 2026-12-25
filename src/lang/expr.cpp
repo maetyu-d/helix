@@ -28,7 +28,8 @@ constexpr FunctionEntry kFunctions[] = {{"min", ExprOpCode::Min, 2}, {"max", Exp
                                         {"seq", ExprOpCode::Sequence, 0}, {"pick", ExprOpCode::Pick, 0},
                                         {"euclid", ExprOpCode::Euclid, 3}, {"chance", ExprOpCode::Chance, 1},
                                         {"every", ExprOpCode::Every, 2}, {"clamp", ExprOpCode::Clamp, 3},
-                                        {"ramp", ExprOpCode::Ramp, 4}, {"bounce", ExprOpCode::Bounce, 2}};  // 0 takes a list
+                                        {"ramp", ExprOpCode::Ramp, 4}, {"bounce", ExprOpCode::Bounce, 2},
+                                        {"fifths", ExprOpCode::ScaleFifths, 2}, {"octaves", ExprOpCode::ScaleOctaves, 2}};  // 0 takes a list
 
 // r0 to r15, or -1.
 int registerIndex(std::string_view word) {
@@ -447,7 +448,8 @@ bool verifyExpr(const ExprCode& code) {
         need = 2; delta = -1; break;
       case ExprOpCode::Negate: case ExprOpCode::LogicalNot: case ExprOpCode::BitNot:
       case ExprOpCode::Abs: case ExprOpCode::Random: case ExprOpCode::Chance: need = 1; break;
-      case ExprOpCode::Every: case ExprOpCode::Bounce: need = 2; delta = -1; break;
+      case ExprOpCode::Every: case ExprOpCode::Bounce: case ExprOpCode::ScaleFifths: case ExprOpCode::ScaleOctaves:
+        need = 2; delta = -1; break;
       case ExprOpCode::Ramp: need = 4; delta = -3; break;
       case ExprOpCode::Sequence: case ExprOpCode::Pick:
         if (op.arg < 1 || op.arg > static_cast<int32_t>(kMaxExprOps)) return false;
@@ -492,6 +494,21 @@ int32_t bounce(int32_t index, int32_t steps) {
   int64_t i = index % period;
   if (i < 0) i += period;
   return static_cast<int32_t>(i < steps ? i : period - i);
+}
+// A step of the seven-note scale as fifths and octaves from its first note. Step 0 of every
+// mode is 0,0. Mode 0 is major; each further mode starts one step higher in the major scale.
+struct ScaleStep { int64_t fifths, octaves; };
+ScaleStep majorStep(int64_t step) {
+  static constexpr int fifths[7] = {0, 2, 4, -1, 1, 3, 5}, octaves[7] = {0, -1, -2, 1, 0, -1, -2};
+  int64_t r = step % 7, q = step / 7;
+  if (r < 0) { r += 7; --q; }
+  return {fifths[r], octaves[r] + q};
+}
+ScaleStep scaleStep(int32_t degree, int32_t mode) {
+  int64_t m = mode % 7;
+  if (m < 0) m += 7;
+  const ScaleStep at = majorStep(static_cast<int64_t>(degree) + m), base = majorStep(m);
+  return {at.fifths - base.fifths, at.octaves - base.octaves};
 }
 }  // namespace
 
@@ -563,6 +580,8 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
       case ExprOpCode::Min: l = l < r ? l : r; break;
       case ExprOpCode::Every: l = l >= 1 && r % l == 0; break;
       case ExprOpCode::Bounce: l = bounce(l, r); break;
+      case ExprOpCode::ScaleFifths: l = static_cast<int32_t>(scaleStep(l, r).fifths); break;
+      case ExprOpCode::ScaleOctaves: l = static_cast<int32_t>(scaleStep(l, r).octaves); break;
       case ExprOpCode::Max: l = l > r ? l : r; break;
       default: break;
     }

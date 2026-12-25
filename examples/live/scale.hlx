@@ -1,0 +1,23 @@
+helix 0.1
+// A tune written in scale steps. fifths and octaves turn a step into a pitch.
+// Change mode to 0 for major or 1 for dorian while it plays. Runs until stopped.
+size 6 2
+root 220.0
+bpm 100
+seed 5
+let mode 5
+let tune seq(n,0,2,4,7,6,4,2,1,0,-1,-3,-1)
+let low seq(n,0,0,-3,-4)
+instrument sine "helix_live_test.scsyndef" "helix_live_test" gated {
+  freq freq
+  gate gate
+  out out 0
+  param amplitude amp 0.0 0.1 32768
+  param position pan -1.0 1.0 32768
+}
+walker lead 0 0 E FREE sine
+walker bass 0 1 E FREE sine
+grid {
+  ROOT FIFTH(fifths(tune,mode)) OCT(1+octaves(tune,mode)) SET(amplitude,20000) PLAY(beat/2) .
+  ROOT FIFTH(fifths(low,mode)) OCT(octaves(low,mode)-1) SET(amplitude,42000) PLAY(beat*2) .
+}

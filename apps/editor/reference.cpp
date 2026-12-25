@@ -57,6 +57,8 @@ std::vector<ReferenceEntry> build() {
       {"clamp(v,low,high)", "clamp(", "v kept between low and high"},
       {"ramp(i,n,from,to)", "ramp(", "Goes evenly from one value to another over n steps, then starts again. i is the step"},
       {"bounce(i,n)", "bounce(", "Counts 0 up to n-1 and back down. seq(bounce(n,4),0,1,2,3) plays a list forwards then backwards"},
+      {"fifths(step,mode)", "fifths(", "Fifths that reach a step of a seven-note scale. Mode 0 is major, 5 is minor. Use with octaves: FIFTH(fifths(i,0)) OCT(octaves(i,0))"},
+      {"octaves(step,mode)", "octaves(", "Octaves that go with fifths for the same step and mode"},
       {"t", "t", "Current tick"}, {"n", "n", "Notes this walker has started"}, {"s", "s", "Instructions this walker has completed"},
       {"x", "x", "Column"}, {"y", "y", "Row"}, {"W", "W", "Grid width"}, {"H", "H", "Grid height"},
       {"k", "k", "Walker ID"}, {"d", "d", "Heading, 0-7 clockwise from east"}, {"f", "f", "Effective fifth"}, {"o", "o", "Effective octave"},

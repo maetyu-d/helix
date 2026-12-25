@@ -32,6 +32,9 @@
 #include "mainwindow.hpp"
 #include "sourceedit.hpp"
 #include <QTextBlock>
+#include <QContextMenuEvent>
+#include <QMimeData>
+#include <QMenu>
 
 using namespace helix;
 using namespace helix::editor;
@@ -581,6 +584,68 @@ TEST(editor, examples_menu) {
     CHECK(r.w.canvas().shownGrid() != nullptr);
     CHECK(r.get<QLabel>("errors")->isHidden());
   }
+}
+
+TEST(editor, right_click_and_drop) {
+  Rig r;
+  REQUIRE(r.w.openFile(QStringLiteral(HELIX_SOURCE_DIR "/tests/golden/ensemble.hlx")));
+  Canvas& c = r.w.canvas();
+  auto* menu = r.w.findChild<QMenu*>("gridMenu");
+  REQUIRE(menu != nullptr);
+  QStringList names;
+  for (QAction* a : menu->actions()) names << a->text().remove(QLatin1Char('&'));
+  for (const char* want : {"Edit cell (F2)", "Cut", "Copy", "Paste", "Clear cells (Delete)", "Walker at cursor... (W)", "Toggle breakpoint at cursor"})
+    CHECK(names.contains(QLatin1String(want)));
+  // A right-click moves the cursor to the cell under it, unless that cell is already selected.
+  c.setCursorCell({0, 0});
+  QPoint corner;
+  for (int x = 0; x < c.viewport()->width() && corner.isNull(); ++x)
+    for (int y = 0; y < c.viewport()->height() && corner.isNull(); ++y)
+      if (!c.cellTip(0, 0).isEmpty() && c.viewport()->rect().contains(x, y)) {
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(x, y), c.viewport()->mapToGlobal(QPointF(x, y)), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        c.setCursorCell({5, 3});
+        QApplication::sendEvent(c.viewport(), &press);
+        if (c.cursorCell() == QPoint(1, 1)) corner = {x, y};  // the first pixel of cell 1,1
+      }
+  REQUIRE(!corner.isNull());
+  c.setCursorCell({1, 1});
+  c.setCursorCell({2, 1}, true);
+  const QPoint step = corner + QPoint(1, 1);
+  const auto rightClick = [&](QPoint at) {
+    QContextMenuEvent e(QContextMenuEvent::Mouse, at, c.viewport()->mapToGlobal(at));
+    QApplication::sendEvent(c.viewport(), &e);
+  };
+  rightClick(step);
+  CHECK(menu->isVisible());
+  CHECK_EQ(c.selection().width(), 2);  // inside the selection, so it is kept
+  menu->hide();
+  c.setCursorCell({4, 4});
+  rightClick(step);
+  CHECK(menu->isVisible());
+  CHECK(c.cursorCell() == QPoint(1, 1));
+  menu->hide();
+  rightClick(QPoint(0, 0));  // on the backdrop, outside the grid
+  CHECK(!menu->isVisible());
+  for (QAction* a : menu->actions())
+    if (a->text().contains(QStringLiteral("breakpoint"))) a->trigger();
+  CHECK(c.cellTip(1, 1).contains(QStringLiteral("Breakpoint")));
+
+  // Dropping a piece opens it. Anything else is refused.
+  const auto drop = [&](const QString& path) {
+    QMimeData data;
+    data.setUrls({QUrl::fromLocalFile(path)});
+    QDragEnterEvent enter(QPoint(20, 20), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&r.w, &enter);
+    if (!enter.isAccepted()) return false;
+    QDropEvent release(QPointF(20, 20), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&r.w, &release);
+    return true;
+  };
+  CHECK(!drop(QStringLiteral(HELIX_SOURCE_DIR "/README.md")));
+  CHECK(r.w.windowTitle().startsWith(QStringLiteral("ensemble.hlx")));
+  CHECK(drop(QStringLiteral(HELIX_SOURCE_DIR "/examples/live/scale.hlx")));
+  CHECK(r.w.windowTitle().startsWith(QStringLiteral("scale.hlx")));
+  CHECK(r.get<QLabel>("errors")->isHidden());
 }
 
 TEST(editor, every_action_is_in_a_menu) {

@@ -35,6 +35,8 @@
 #include "completer.hpp"
 #include "reference.hpp"
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QMimeData>
 #include "sourceedit.hpp"
 #include "theme.hpp"
 
@@ -66,6 +68,7 @@ bool isTextEntry(const QWidget* w) {
 
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   applyTheme();
+  setAcceptDrops(true);
   resize(1280, 720);
   source_ = new SourceEdit;
   source_->setFont(fixedFont());
@@ -490,24 +493,25 @@ void MainWindow::buildMenus() {
     else if (auto* t = qobject_cast<QPlainTextEdit*>(QApplication::focusWidget())) t->copy();
     else if (document_->program()) QApplication::clipboard()->setText(document_->copy(canvas_->selection()));
   };
-  add(edit, tr("Cu&t"), [this, field, copy] {
+  gridActions_ << add(edit, tr("Cu&t"), [this, field, copy] {
     if (auto* f = field()) f->cut();
     else if (source_->hasFocus()) source_->cut();
     else { copy(); clearSelection(); }
   }, QKeySequence::Cut);
-  add(edit, tr("&Copy"), copy, QKeySequence::Copy);
-  add(edit, tr("&Paste"), [this, field] {
+  gridActions_ << add(edit, tr("&Copy"), copy, QKeySequence::Copy);
+  gridActions_ << add(edit, tr("&Paste"), [this, field] {
     if (auto* f = field()) f->paste();
     else if (source_->hasFocus()) source_->paste();
     else document_->paste(canvas_->selection().topLeft(), QApplication::clipboard()->text());
   }, QKeySequence::Paste);
-  add(edit, tr("C&lear cells (Delete)"), [this] { clearSelection(); });
+  gridActions_ << add(edit, tr("C&lear cells (Delete)"), [this] { clearSelection(); }) << nullptr;
   add(edit, tr("Select &all cells"), [this] { if (document_->program()) canvas_->select(QRect(0, 0, document_->program()->width, document_->program()->height)); });
   edit->addSeparator();
-  add(edit, tr("&Edit cell (F2)"), [this] { Q_EMIT canvas_->editRequested(); });
-  add(edit, tr("&Walker at cursor... (W)"), [this] { walkerDialog(); });
-  add(edit, tr("Rotate anticlockwise (Q)"), [this] { rotateSelection(false); });
-  add(edit, tr("Rotate clockwise (E)"), [this] { rotateSelection(true); });
+  gridActions_.prepend(nullptr);
+  gridActions_.prepend(add(edit, tr("&Edit cell (F2)"), [this] { Q_EMIT canvas_->editRequested(); }));
+  gridActions_ << add(edit, tr("&Walker at cursor... (W)"), [this] { walkerDialog(); });
+  gridActions_ << add(edit, tr("Rotate anticlockwise (Q)"), [this] { rotateSelection(false); });
+  gridActions_ << add(edit, tr("Rotate clockwise (E)"), [this] { rotateSelection(true); });
   edit->addSeparator();
   add(edit, tr("Piece &settings..."), [this] { pieceDialog(); }, QKeySequence(Qt::CTRL | Qt::Key_I));
 
@@ -534,7 +538,15 @@ void MainWindow::buildMenus() {
   add(run, tr("Complete the &timestamp (Shift+Return)"), [this] { stepTick(); });
   add(run, tr("Rese&t (R)"), [this] { reset(); });
   run->addSeparator();
-  add(run, tr("Toggle &breakpoint at cursor"), [this] { toggleBreakpoint(); }, QKeySequence(Qt::Key_F9));
+  gridActions_ << add(run, tr("Toggle &breakpoint at cursor"), [this] { toggleBreakpoint(); }, QKeySequence(Qt::Key_F9));
+  // The same actions on a right-click, so they act on the cell under the pointer.
+  auto* gridMenu = new QMenu(this);
+  gridMenu->setObjectName("gridMenu");
+  for (QAction* a : gridActions_) a != nullptr ? gridMenu->addAction(a) : static_cast<void>(gridMenu->addSeparator());
+  connect(canvas_, &Canvas::menuRequested, this, [this, gridMenu](const QPoint& where) {
+    canvas_->setFocus();
+    gridMenu->popup(where);
+  });
 
   QMenu* server = menuBar()->addMenu(tr("&Server"));
   add(server, tr("&Connect..."), [this] { connectDialog(); });
@@ -597,6 +609,27 @@ void MainWindow::exportTo(const QString& path) {
     for (const auto& w : warnings) message += QStringLiteral(". ") + QString::fromStdString(w.message);
     say(message);
   });
+}
+
+namespace {
+// The one HELIX file being dragged, or nothing.
+QString draggedPiece(const QMimeData* data) {
+  if (data == nullptr || !data->hasUrls() || data->urls().size() != 1) return {};
+  const QString path = data->urls().first().toLocalFile();
+  return path.endsWith(QStringLiteral(".hlx"), Qt::CaseInsensitive) ? path : QString();
+}
+}  // namespace
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* e) {
+  if (!draggedPiece(e->mimeData()).isEmpty()) e->acceptProposedAction();
+}
+
+void MainWindow::dropEvent(QDropEvent* e) {
+  const QString path = draggedPiece(e->mimeData());
+  if (path.isEmpty()) return;
+  e->acceptProposedAction();
+  if (document_->isModified() && !confirmDiscard()) return;
+  openFile(path);
 }
 
 void MainWindow::closeEvent(QCloseEvent* e) {

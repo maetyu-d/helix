@@ -44,6 +44,8 @@ class MainWindow : public QMainWindow {
  protected:
   void keyPressEvent(QKeyEvent* e) override;
   void closeEvent(QCloseEvent* e) override;
+  void dragEnterEvent(QDragEnterEvent* e) override;
+  void dropEvent(QDropEvent* e) override;
   bool eventFilter(QObject* watched, QEvent* e) override;
 
  private:
@@ -84,6 +86,7 @@ class MainWindow : public QMainWindow {
   QTabBar* views_ = nullptr;
   QTabWidget* panels_ = nullptr;
   QWidget *inspector_ = nullptr, *stateTab_ = nullptr;
+  QList<QAction*> gridActions_;  // nullptr marks a separator
   QLabel *position_ = nullptr, *fullText_ = nullptr, *meaning_ = nullptr, *sourceErrors_ = nullptr;
   QSpinBox *column_ = nullptr, *row_ = nullptr, *hue_ = nullptr, *light_ = nullptr;
   QComboBox* kind_ = nullptr;

@@ -100,8 +100,11 @@ Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:
 | `clamp(V,LOW,HIGH)` | V kept between LOW and HIGH. HIGH wins if LOW is above it |
 | `ramp(I,N,FROM,TO)` | FROM on step 0, TO on step N-1, evenly spaced between, then again from FROM. FROM if N is below 2 |
 | `bounce(I,N)` | Counts 0 up to N-1 and back down to 0, without repeating either end. 0 if N is below 2 |
+| `fifths(STEP,MODE)` `octaves(STEP,MODE)` | The fifths and octaves that reach a step of a seven-note scale from its first note. Steps count from 0 and may be negative or above 6 |
 
 `seq(n,0,2,4)` steps on with every note. Every value in a list is worked out, even those not chosen.
+
+`ROOT FIFTH(fifths(i,m)) OCT(octaves(i,m))` plays step `i` of a scale. Mode 0 is major, 1 dorian, 2 phrygian, 3 lydian, 4 mixolydian, 5 minor and 6 locrian. The scale is built from pure fifths unless the piece tempers it.
 
 `rand` and `pick` draw from the walker's own generator, the one `?` and `SHUFFLE` use, so a piece repeats exactly for the same `seed`. A branch that is not taken draws nothing. Breakpoint conditions never draw.
 
