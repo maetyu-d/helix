@@ -1,0 +1,43 @@
+name: build
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  headless:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-24.04, preset: release }
+          - { os: ubuntu-24.04, preset: sanitised }
+          - { os: macos-15, preset: release }
+          - { os: windows-2022, preset: vs2022 }
+    name: ${{ matrix.os }} ${{ matrix.preset }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - if: runner.os == 'macOS'
+        run: which ninja || brew install ninja
+      - run: cmake --preset ${{ matrix.preset }}
+      - run: cmake --build --preset ${{ matrix.preset }} --parallel 4
+      - run: ctest --preset ${{ matrix.preset }} --parallel 4
+  editor:
+    name: ubuntu-24.04 editor
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y ninja-build qt6-base-dev libgl1-mesa-dev
+      - run: cmake --preset editor
+      - run: cmake --build --preset editor --parallel 4
+      - run: ctest --preset editor --parallel 4

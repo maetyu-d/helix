@@ -55,8 +55,8 @@ All 64 walkers of this random program end in a fault by tick 723, so it is a loa
 
 ## Known limitations
 
-- The live tests cover one simple gated definition. One-shots, a server that dies during playback, and heavy load are covered only by the fake server.
-- Windows, Linux and Intel Macs are untested. The `vs2022` preset and Windows socket code have never been compiled.
+- The live tests use two simple definitions, one gated and one one-shot.
+- Windows, Linux and Intel Macs are untested. The `vs2022` preset and Windows socket code have never been compiled. A GitHub Actions workflow for them is in `.github/workflows/build.yml` and has not run yet.
 - The editor's Connect dialog has no automated test.
 - Editor tests use Qt's offscreen platform. On native macOS only launching and drawing were checked, not keyboard use or VoiceOver.
 - The macOS app has an ad hoc signature and is not notarised, so other Macs will block it at first.
@@ -104,3 +104,14 @@ Run by hand the same day against the same kind of server, with a looping version
 | Reset, disconnect while playing, close the window while playing | HELIX's group and synths gone each time, the other client's group untouched |
 
 The test found two display faults, both fixed: the strip kept an old synth count while stopped, and the "Connected" message stayed after disconnecting. `editor.server_strip_follows_the_server_while_stopped` covers both, and also a server that stops replying.
+
+### One-shots, load and server loss
+
+Run by hand the same day from the command line, against scsynth playing into a silent virtual device. These projects are not kept in the repository.
+
+| Case | Outcome |
+|---|---|
+| One-shot definition, 16 notes | Every synth freed itself, none late |
+| 100 walkers, 8000 notes in 5 seconds | None late, everything cleaned up. Voices beyond the 128 limit were freed early with a warning each, as designed |
+| Server killed during playback | Reported as `TRANSPORT` after about 3 seconds, exit code 5 |
+| Fresh server afterwards | Connected and played normally |
