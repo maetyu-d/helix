@@ -95,6 +95,9 @@ Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:
 | `seq(I,A,B,...)` | Value number I of the list, counting from 0 and starting again at the end |
 | `pick(A,B,...)` | One value of the list at random |
 | `euclid(K,N,I)` | 1 when step I of a rhythm has a hit, otherwise 0. K hits are spread evenly over N steps, the first on step 0 |
+| `chance(P)` | 1 about P times in 100, otherwise 0. Each use is a new draw, also when P is 0 or 100 |
+| `every(N,I)` | 1 when I is a multiple of N, otherwise 0. 0 if N is below 1 |
+| `clamp(V,LOW,HIGH)` | V kept between LOW and HIGH. HIGH wins if LOW is above it |
 
 `seq(n,0,2,4)` steps on with every note. Every value in a list is worked out, even those not chosen.
 

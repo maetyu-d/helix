@@ -40,6 +40,7 @@ class Canvas : public QAbstractScrollArea {
   QRect selection() const { return QRect(anchor_, cursor_).normalized(); }
   void select(const QRect& r);
   const Grid* shownGrid() const;
+  QString cellTip(int x, int y) const;           // rich text shown on hover, empty off the grid
   QString cellLabel(int x, int y) const;         // full instruction text of the shown grid
   const std::deque<PathStep>& path() const { return path_; }
 
@@ -59,6 +60,7 @@ class Canvas : public QAbstractScrollArea {
   void wheelEvent(QWheelEvent* e) override;
   void focusInEvent(QFocusEvent* e) override;
   void focusOutEvent(QFocusEvent* e) override;
+  bool viewportEvent(QEvent* e) override;
 
  private:
   void paintPaths(QPainter& q, int s, int ox, int oy, double dpr);

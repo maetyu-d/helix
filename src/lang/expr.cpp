@@ -26,7 +26,8 @@ struct FunctionEntry { std::string_view text; ExprOpCode op; int arity; };
 constexpr FunctionEntry kFunctions[] = {{"min", ExprOpCode::Min, 2}, {"max", ExprOpCode::Max, 2},
                                         {"abs", ExprOpCode::Abs, 1}, {"rand", ExprOpCode::Random, 1},
                                         {"seq", ExprOpCode::Sequence, 0}, {"pick", ExprOpCode::Pick, 0},
-                                        {"euclid", ExprOpCode::Euclid, 3}};  // 0 takes a list
+                                        {"euclid", ExprOpCode::Euclid, 3}, {"chance", ExprOpCode::Chance, 1},
+                                        {"every", ExprOpCode::Every, 2}, {"clamp", ExprOpCode::Clamp, 3}};  // 0 takes a list
 
 // r0 to r15, or -1.
 int registerIndex(std::string_view word) {
@@ -443,12 +444,13 @@ bool verifyExpr(const ExprCode& code) {
         if (op.arg < 0 || op.arg > static_cast<int32_t>(ExprCall::Visits)) return false;
         need = 2; delta = -1; break;
       case ExprOpCode::Negate: case ExprOpCode::LogicalNot: case ExprOpCode::BitNot:
-      case ExprOpCode::Abs: case ExprOpCode::Random: need = 1; break;
+      case ExprOpCode::Abs: case ExprOpCode::Random: case ExprOpCode::Chance: need = 1; break;
+      case ExprOpCode::Every: need = 2; delta = -1; break;
       case ExprOpCode::Sequence: case ExprOpCode::Pick:
         if (op.arg < 1 || op.arg > static_cast<int32_t>(kMaxExprOps)) return false;
         need = op.arg + (op.op == ExprOpCode::Sequence ? 1 : 0);
         delta = 1 - need; break;
-      case ExprOpCode::Euclid: need = 3; delta = -2; break;
+      case ExprOpCode::Euclid: case ExprOpCode::Clamp: need = 3; delta = -2; break;
       case ExprOpCode::JumpIfZero: need = 1; delta = -1; break;
       case ExprOpCode::Jump: break;
       default:
@@ -499,6 +501,11 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
         top -= 2;
         stack[top - 1] = euclid(stack[top - 1], stack[top], stack[top + 1]);
         continue;
+      case ExprOpCode::Chance: stack[top - 1] = env.random(100) < stack[top - 1]; continue;  // always draws
+      case ExprOpCode::Clamp:
+        top -= 2;
+        stack[top - 1] = std::min(std::max(stack[top - 1], stack[top]), stack[top + 1]);
+        continue;
       case ExprOpCode::Pick:
         top -= static_cast<size_t>(op.arg);
         stack[top] = stack[top + static_cast<size_t>(env.random(op.arg))];
@@ -532,6 +539,7 @@ int32_t evalExpr(const ExprCode& code, ExprEnv& env) {
       case ExprOpCode::Xor: l = low32(word(l) ^ word(r)); break;
       case ExprOpCode::Or: l = low32(word(l) | word(r)); break;
       case ExprOpCode::Min: l = l < r ? l : r; break;
+      case ExprOpCode::Every: l = l >= 1 && r % l == 0; break;
       case ExprOpCode::Max: l = l > r ? l : r; break;
       default: break;
     }

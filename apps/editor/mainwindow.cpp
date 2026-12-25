@@ -34,6 +34,7 @@
 #include "helix/tuning.hpp"
 #include "completer.hpp"
 #include "reference.hpp"
+#include "sourceedit.hpp"
 #include "theme.hpp"
 
 namespace helix::editor {
@@ -55,7 +56,7 @@ bool isTextEntry(const QWidget* w) {
 MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent) {
   applyTheme();
   resize(1280, 720);
-  source_ = new QPlainTextEdit;
+  source_ = new SourceEdit;
   source_->setFont(fixedFont());
   source_->setLineWrapMode(QPlainTextEdit::NoWrap);
   source_->setTabChangesFocus(true);
@@ -582,11 +583,13 @@ void MainWindow::closeEvent(QCloseEvent* e) {
 void MainWindow::onCompiled(bool ok) {
   QString errors;
   QList<QTextEdit::ExtraSelection> marks;
+  std::set<int> lines;
   for (const Diagnostic& d : document_->diagnostics()) {
     if (errors.count(QLatin1Char('\n')) < 6) errors += QString::fromStdString(describe(d)) + QLatin1Char('\n');
     if (!d.span) continue;
     const QTextBlock block = source_->document()->findBlockByNumber(static_cast<int>(d.span->line) - 1);
     if (!block.isValid()) continue;
+    lines.insert(static_cast<int>(d.span->line));
     QTextEdit::ExtraSelection mark;
     mark.cursor = QTextCursor(block);
     mark.format.setBackground(QColor(255, 226, 226));
@@ -594,6 +597,7 @@ void MainWindow::onCompiled(bool ok) {
     marks.push_back(mark);
   }
   source_->setExtraSelections(marks);
+  static_cast<SourceEdit*>(source_)->setErrorLines(std::move(lines));
   sourceErrors_->setText(errors.trimmed());
   sourceErrors_->setVisible(!ok);
   if (ok) {

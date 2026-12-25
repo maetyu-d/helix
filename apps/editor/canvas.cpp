@@ -2,9 +2,12 @@
 
 #include <QFontDatabase>
 #include <QFontInfo>
+#include <QHelpEvent>
 #include <QKeyEvent>
 #include <QPainter>
 #include <QScrollBar>
+#include <QToolTip>
+#include "reference.hpp"
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -129,6 +132,42 @@ QString Canvas::cellLabel(int x, int y) const {
   const Grid* g = shownGrid();
   if (g == nullptr || !g->contains(x, y)) return {};
   return spelling(g->at(x, y), x, y);
+}
+
+// Hovering shows what a cell holds in full, since a small cell may cut its arguments short.
+QString Canvas::cellTip(int x, int y) const {
+  const Grid* g = shownGrid();
+  if (g == nullptr || !g->contains(x, y)) return {};
+  const Cell& c = g->at(x, y);
+  const QString label = spelling(c, x, y);
+  QString what = explain(label);
+  if (what.isEmpty()) what = QString::fromUtf8(opcodeInfo(c.opcode)->description.data(), static_cast<qsizetype>(opcodeInfo(c.opcode)->description.size()));
+  else what = what.section(QStringLiteral(": "), 1);
+  QStringList lines;
+  lines << QStringLiteral("<b style='white-space:pre'>%1</b>").arg(label.toHtmlEscaped()) << what.toHtmlEscaped();
+  QString facts = tr("Column %1, row %2").arg(x).arg(y);
+  if (c.colour != kGrey) facts += tr(", colour %1").arg(colourName(c.colour));
+  if (c.value != 0) facts += tr(", value %1").arg(c.value);
+  lines << facts;
+  QStringList here;
+  if (state_.machine)
+    for (const Walker& w : state_.machine->walkers)
+      if (w.status == Status::Active && w.x == x && w.y == y) here << QString::number(w.id);
+  if (!here.isEmpty()) lines << tr("Walker %1 is here", nullptr, static_cast<int>(here.size())).arg(here.join(QStringLiteral(", ")));
+  if (breakpoints_.count({x, y}) != 0) lines << tr("Breakpoint");
+  return lines.join(QStringLiteral("<br>"));
+}
+
+bool Canvas::viewportEvent(QEvent* e) {
+  if (e->type() == QEvent::ToolTip) {
+    auto* help = static_cast<QHelpEvent*>(e);
+    const QPoint o = origin(), p = help->pos(), cell = cellAt(p);
+    const QString tip = p.x() >= o.x() && p.y() >= o.y() ? cellTip(cell.x(), cell.y()) : QString();
+    if (tip.isEmpty()) QToolTip::hideText();
+    else QToolTip::showText(help->globalPos(), tip, viewport(), QRect(o + cell * cell_, QSize(cell_, cell_)));
+    return true;
+  }
+  return QAbstractScrollArea::viewportEvent(e);
 }
 
 // ---- Navigation --------------------------------------------------------------------------
@@ -437,7 +476,7 @@ void Canvas::paintEvent(QPaintEvent*) {
         } else {
           QFont bf = body;
           QStringList lines;
-          const int smallest = std::max(least, static_cast<int>(7 * dpr));
+          const int smallest = std::max(least, body.pixelSize() * 4 / 5);  // then cut short; hovering shows the rest
           for (; bodyLines > 0; bf.setPixelSize(bf.pixelSize() - 1)) {
             const auto columns = std::max<qsizetype>(2, static_cast<qsizetype>(inner.width() / QFontMetricsF(bf).horizontalAdvance(QLatin1Char('0'))));
             lines = wrapCall(tail, columns);

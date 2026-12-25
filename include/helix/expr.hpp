@@ -18,7 +18,10 @@ enum class ExprOpCode : uint8_t {
   Min, Max, Abs, Random,
   Sequence,  // arg values below them an index
   Pick,      // arg values
-  Euclid     // hits, steps, index
+  Euclid,    // hits, steps, index
+  Chance,    // percent
+  Every,     // period, index
+  Clamp      // value, low, high
 };
 
 enum class ExprName : uint8_t {

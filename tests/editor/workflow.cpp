@@ -30,6 +30,8 @@
 
 #include "../check.hpp"
 #include "mainwindow.hpp"
+#include "sourceedit.hpp"
+#include <QTextBlock>
 
 using namespace helix;
 using namespace helix::editor;
@@ -211,6 +213,31 @@ TEST(editor, typing_explains_and_completes) {
   CHECK(r.label("meaning").startsWith(QStringLiteral("COPY(")));
 }
 
+TEST(editor, hover_tips_and_line_numbers) {
+  Rig r;
+  REQUIRE(r.w.openFile(QStringLiteral(HELIX_SOURCE_DIR "/tests/golden/ensemble.hlx")));
+  Canvas& c = r.w.canvas();
+  const QString tip = c.cellTip(2, 0);
+  CHECK(tip.contains(QStringLiteral("SET(level,r1*500)")));
+  CHECK(tip.contains(QStringLiteral("Column 2, row 0")));
+  CHECK(tip.contains(QStringLiteral("colour")));
+  CHECK(tip.contains(QStringLiteral("control value")));
+  CHECK(c.cellTip(0, 0).contains(QStringLiteral("Walker 1 is here")));
+  CHECK(!c.cellTip(7, 0).contains(QStringLiteral("Walker")));
+  CHECK(c.cellTip(8, 0).isEmpty());
+  CHECK(c.cellTip(0, -1).isEmpty());
+  auto* source = dynamic_cast<SourceEdit*>(r.get<QPlainTextEdit>("source"));
+  REQUIRE(source != nullptr);
+  CHECK(source->gutterWidth() > 0);
+  CHECK(source->viewport()->x() >= source->gutterWidth());
+  CHECK(source->errorLines().empty());
+  QTextCursor at(source->document()->findBlockByNumber(2));
+  at.insertText(QStringLiteral("size 0 0 //"));
+  CHECK(r.until([&] { return !source->errorLines().empty(); }));
+  CHECK_EQ(*source->errorLines().begin(), 3);
+  source->undo();
+  CHECK(r.until([&] { return source->errorLines().empty(); }));
+}
 TEST(editor, reference_panel) {
   Rig r(grid("size 2 1\nwalker A 0 0 E FREE\n", "  WAIT(2) .\n"));
   auto* guide = r.get<QTableWidget>("guide");

@@ -1,0 +1,22 @@
+helix 0.1
+// Chance and repetition. The bass plays on every fourth step. The lead plays about three steps
+// in four and wanders by fifths, kept in range by clamp. Runs until stopped.
+size 10 2
+root 110.0
+bpm 104
+seed 21
+let step t/(beat/4)
+let pulse every(4,step)
+instrument sine "helix_live_test.scsyndef" "helix_live_test" gated {
+  freq freq
+  gate gate
+  out out 0
+  param amplitude amp 0.0 0.1 32768
+  param position pan -1.0 1.0 32768
+}
+walker bass 0 0 E FREE sine
+walker lead 0 1 E FREE sine
+grid {
+  ROOT OCT(1) FIFTH(seq(step/16,0,-1,0,1)) SET(amplitude,46000) IF(pulse) PLAY(beat/2) IF(!pulse) REST(beat/4) . .
+  STORE(1,chance(75)) STORE(2,clamp(r2+pick(-1,0,1),-2,3)) ROOT OCT(3) FIFTH(r2) SET(amplitude,clamp(10000+n%8*3000,10000,24000)) IF(r1) PLAY(beat/4) IF(!r1) REST(beat/4)
+}

@@ -142,6 +142,26 @@ TEST(expr, euclid) {
   CHECK(exprError("euclid(1,2)") == Code::ARITY);
   CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Euclid, 0}}, false}));
 }
+TEST(expr, chance_every_clamp) {
+  CHECK_EQ(eval("every(4,0)+every(4,8)+every(4,-4)+every(1,7)"), 4);
+  CHECK_EQ(eval("every(4,1)+every(4,7)+every(0,0)+every(-2,4)"), 0);
+  CHECK_EQ(eval("every(1,-0x7fffffff-1)"), 1);
+  CHECK_EQ(eval("clamp(5,0,3)"), 3);
+  CHECK_EQ(eval("clamp(-5,0,3)"), 0);
+  CHECK_EQ(eval("clamp(2,0,3)"), 2);
+  CHECK_EQ(eval("clamp(2,9,3)"), 3);
+  for (int i = 0; i < 50; ++i) {
+    CHECK_EQ(eval("chance(0)+chance(-5)"), 0);
+    CHECK_EQ(eval("chance(100)+chance(900)"), 2);
+  }
+  CHECK(exprError("chance(1,2)") == Code::ARITY);
+  CHECK(exprError("every(1)") == Code::ARITY);
+  CHECK(exprError("clamp(1,2)") == Code::ARITY);
+  CHECK(!verifyExpr({{{ExprOpCode::Chance, 0}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Every, 0}}, false}));
+  CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Clamp, 0}}, false}));
+  CHECK(verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Push, 1}, {ExprOpCode::Clamp, 0}}, false}));
+}
 TEST(source, lets_can_be_written_out) {
   const auto c = compile("helix 0.1\nsize 3 1\nwalker A 0 0 E FREE\nlet one 1 + 2\nlet two one*r1\ngrid {\n  WAIT(two+(1)) {one} WAIT(4)\n}\n");
   REQUIRE(c.program != nullptr);
