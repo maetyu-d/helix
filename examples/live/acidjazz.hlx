@@ -8,13 +8,18 @@ helix 0.1
 // The yellow block is the drums. When it turns green they stop for a two-bar break, all but the hat.
 // The rhythm works against all this. Every voice has its own list of note lengths, with triplets,
 // fives and rolls, and the lists have different totals, so the parts drift against each other.
-// Voices enter one by one over the first eight bars. Runs until stopped.
+// Voices enter one by one over the first eight bars.
+// The piece has two sections that alternate: 24 bars of this, then 16 calm bars. In the calm
+// section the drum block turns teal and the drums stop, the chords are major sevenths that change
+// every two bars, and every voice plays long, soft notes. Then it all comes back. Runs until stopped.
 size 6 10
 root 41.25
 bpm 126
 seed 23
 let bar t/(beat*4)
 let in(from) bar>=from
+let calm bar%40>=24
+let slow(by) 1+calm*by
 let mode seq(11-h,5,1,4,0,3)
 let lift wrap(f*7,0,11)<wrap(h*7,0,11)
 let up(step) octaves(step,mode)+lift
@@ -99,14 +104,14 @@ walker hat 0 7 E FREE hat
 walker clap 0 8 E FREE clap
 walker chords 0 9 E FREE
 grid {
-  ROOT [0.1]SET(accent,every(3,n)*65535) [11.1]FIFTH(fifths(low,mode)) [11.1]OCT(up(low)) [11.1]SET(slide,chance(35)*26000) [11.1]PLAY(seq(n,beat,beat,beat*2/3,beat/3,beat,beat/2,beat/2,beat*2/3,beat/3,beat*3/4,beat/4))
-  ROOT [0.1]SET(level,in(4)*chance(86)*(30000+every(4,n)*16000+rand(9000))) [11.1]FIFTH(fifths(tune,mode)) [11.1]OCT(3+up(tune)) [11.1]SET(place,fold(n*5000,14000,52000)) [11.1]PLAY(seq(n,beat*2/3,beat/3,beat*2/3,beat/3,beat,beat/3,beat/3,beat/3,beat/2,beat*3/2,beat/5,beat/5,beat/5,beat*2/5))
-  ROOT [0.1]SET(level,in(8)*40000) [11.1]FIFTH(fifths(pad,mode)) [11.1]OCT(2+up(pad)) [11.1]SET(place,fold(n*9000,12000,54000)) [11.1]PLAY(seq(n,beat*3,beat*5/2,beat*3/2,beat*4,beat*2,beat*3/2))
-  ROOT [0.1]SET(level,in(6)*(euclid(5,13,n)*36000+chance(12)*14000)) [11.1]FIFTH(fifths(comp,mode)) [11.1]OCT(2+up(comp)) [11.1]SET(ring,4000+rand(22000)) [11.1]PLAY(seq(n,beat/2,beat/4,beat*3/4,beat/2,beat/3,beat/3,beat/3))
-  ROOT [0.1]SET(level,in(7)*(bar%4==3)*(22000+rand(30000))) [11.1]FIFTH(fifths(fall,mode)) [11.1]OCT(1+up(fall)) [11.1]SET(place,ramp(n,5,8000,57000)) [11.1]PLAY(seq(n,beat/5,beat/5,beat/5,beat/5,beat/5,beat/3,beat/3,beat/3,beat/2,beat/2))
+  ROOT [0.1]SET(accent,every(3,n)*65535*(1-calm)) [11.1]FIFTH(fifths(low*(1-calm),mode)) [11.1]OCT(up(low*(1-calm))) [11.1]SET(slide,max(chance(35),calm)*26000) [11.1]PLAY(seq(n,beat,beat,beat*2/3,beat/3,beat,beat/2,beat/2,beat*2/3,beat/3,beat*3/4,beat/4)*slow(5))
+  ROOT [0.1]SET(level,in(4)*seq(calm,chance(86)*(30000+every(4,n)*16000+rand(9000)),chance(60)*(15000+rand(7000)))) [11.1]FIFTH(fifths(tune,mode)) [11.1]OCT(3+up(tune)) [11.1]SET(place,fold(n*5000,14000,52000)) [11.1]PLAY(seq(n,beat*2/3,beat/3,beat*2/3,beat/3,beat,beat/3,beat/3,beat/3,beat/2,beat*3/2,beat/5,beat/5,beat/5,beat*2/5)*slow(3))
+  ROOT [0.1]SET(level,in(8)*(40000+calm*18000)) [11.1]FIFTH(fifths(pad,mode)) [11.1]OCT(2+up(pad)) [11.1]SET(place,fold(n*9000,12000,54000)) [11.1]PLAY(seq(n,beat*3,beat*5/2,beat*3/2,beat*4,beat*2,beat*3/2))
+  ROOT [0.1]SET(level,in(6)*seq(calm,euclid(5,13,n)*36000+chance(12)*14000,chance(45)*22000)) [11.1]FIFTH(fifths(comp,mode)) [11.1]OCT(2+up(comp)) [11.1]SET(ring,4000+calm*40000+rand(21000)) [11.1]PLAY(seq(n,beat/2,beat/4,beat*3/4,beat/2,beat/3,beat/3,beat/3)*slow(2))
+  ROOT [0.1]SET(level,in(7)*(bar%4==3)*(1-calm)*(22000+rand(30000))) [11.1]FIFTH(fifths(fall,mode)) [11.1]OCT(1+up(fall)) [11.1]SET(place,ramp(n,5,8000,57000)) [11.1]PLAY(seq(n,beat/5,beat/5,beat/5,beat/5,beat/5,beat/3,beat/3,beat/3,beat/2,beat/2))
   . [3.1]SET(level,in(2)*(h==3)*seq(n,60000,0,38000,56000,0,30000,50000,22000,58000,0,0,44000,26000)) [3.1]PLAY(seq(n,beat*3/4,beat/4,beat*3/4,beat/2,beat/4,beat*3/8,beat*3/8,beat/4,beat/2,beat/8,beat/8,beat*3/4,beat/4)) [3.1]. [3.1]. [3.1].
   ROOT [3.1]SET(level,in(3)*(h==3)*(seq(n,0,54000,0,9000,50000,6000,0,58000,12000,0,46000)+chance(20)*7000)) [3.1]OCT(2) [3.1]PLAY(seq(n,beat,beat*3/4,beat/4,beat/2,beat/2,beat/6,beat/6,beat/6,beat*3/4,beat/4,beat)) [3.1]. [3.1].
-  . [3.1]SET(level,in(1)*(9000+every(seq(bar,3,4,5,2),n)*20000+rand(8000))/(1+(h!=3))) [3.1]SET(ring,chance(8)*50000+rand(9000)) [3.1]SET(place,rand(65536)) [3.1]PLAY(beat/seq(n,4,4,8,8,8,8,6,6,6,3,5,5,5,5,5,4,2,12,12,12,12,12,12,4)) [3.1].
+  . [3.1]SET(level,in(1)*seq(h==6,(9000+every(seq(bar,3,4,5,2),n)*20000+rand(8000))/(1+(h!=3)),chance(22)*6000)) [3.1]SET(ring,seq(h==6,chance(8)*50000+rand(9000),30000+rand(30000))) [3.1]SET(place,rand(65536)) [3.1]PLAY(beat/seq(n,4,4,8,8,8,8,6,6,6,3,5,5,5,5,5,4,2,12,12,12,12,12,12,4)) [3.1].
   . [3.1]SET(level,in(5)*(h==3)*seq(n,50000,0,0,40000,0)) [3.1]PLAY(seq(n,beat*2,beat*5/4,beat*3/4,beat*3/2,beat)) [3.1]. [3.1]. [3.1].
-  FLOOD(2,0,seq(bar,11,10,9,8,7,10,9,11),1) FLOOD(1,5,seq(bar%16>=14,3,5),1) REST(beat*4) . . .
+  FLOOD(2,0,seq(calm,seq(bar,11,10,9,8,7,10,9,11),seq(bar/2,7,8,10,8)),1) FLOOD(1,5,seq(calm*2+(1-calm)*(bar%40%16>=14),3,5,6),1) REST(beat*4) . . .
 }
