@@ -1,6 +1,6 @@
 # HELIX
 
-A two-dimensional language for music in stacked perfect fifths. Walkers cross a grid of instructions, and their position and the colours beneath them set the pitch. HELIX runs silently on its own, or plays through a SuperCollider server that you start.
+A two-dimensional language for music in stacked perfect fifths. Walkers cross a grid of instructions, and their position and the colours beneath them set the pitch. HELIX runs silently on its own, but plays through a SuperCollider server.
 
 ## Build
 
