@@ -19,4 +19,7 @@ To rebuild `acidOto3091` or `boustroHotrod309` you also need `hold_gate.scd`, an
 
 - `boustroAccent303` is `persistent`. Bind HELIX's `gate` to its `open` control, because its own `gate` frees the node. A parameter fixed at 1 on `t_hit` restarts the filter on every note.
 - `acidOto3091` and `boustroHotrod309` are `gated`, with `length` bound to `i_boustroHold`.
+- `acidOto3091` sweeps its filter `filterRange` octaves above the note, 6 by default. On a high note that passes the top of the audio band, and the filter runs away to a deafening, broken sound. Keep it to 3 or less, as both pieces do.
+- `sosTom` adds an unshaped click six times as loud as `amp`. `acidjazz.hlx` turns `amp` down and `drumModeAmp` up, so the drum covers it.
+- `fmBass` has a detuned `modRatio` of 1.51. A ratio of 2 keeps chords in tune.
 - The kick, hat and clap have no frequency control, so they have no `freq` binding.

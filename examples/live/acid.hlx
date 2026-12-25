@@ -23,6 +23,7 @@ instrument lead "acid/acidOto3091.scsyndef" "acidOto3091" gated {
   length i_boustroHold
   out out 0
   param level amp 0.0 0.2 16000
+  param sweep filterRange 0.0 3.0 60000
 }
 instrument kick "acid/kick_oto309.scsyndef" "kick_oto309" oneshot {
   out out 0

@@ -126,7 +126,7 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 The opt-in live check (`HELIX_LIVE_PORT=57111 helix_tests live`) passed on scsynth 3.14.1: 8 notes started, 8 ended by themselves, none late. On the same server a definition that ignores `gate` and ends only from the `length` binding also ended all 8 of 8 notes. Both loaded their definitions as bytes. `examples/live/acid.hlx` ran for eight seconds on the same server from the command line: 104 notes started, none late, no server errors. It uses a persistent bass, a lead with a `length` binding and three drums without `freq`. Whether the user heard it is not recorded.
 
-`examples/live/acidjazz.hlx` ran for sixteen bars on the same server: 1309 notes started, none late, no server errors. Whether the user heard it is not recorded.
+The first version of `examples/live/acidjazz.hlx` was played aloud and the user reported broken, too loud sounds. An offline render of each voice (`scsynth -N`) showed the cause: the lead's filter became unstable and its output went to infinity, and the tom peaked at +2.4 dB. The present version was rendered the same way for 64 bars: no sample was invalid or above full scale, for the mix or for any voice, and the mix stayed about 2 dB below full scale. It has not been played aloud since the change.
 
 `scale.hlx` was heard before the `octaves` fix, so what was heard then had most steps in the wrong octave. It has not been played since.
 

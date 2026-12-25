@@ -1,24 +1,33 @@
 helix 0.1
-// Acid jazz on boustro's acid set. The harmony is a jazz turnaround in A minor, one chord
-// to the bar: Am7, Dm7, G7, Cmaj7. The lead, the long notes and the bass all take their
-// notes from the chord of the bar, so the tune stays melodic while it never repeats exactly.
-// The rhythm is the opposite. Every voice has its own list of note lengths, and the lists
-// have different totals, with triplets, fives and rolls, so the parts drift against each
-// other and against the bar. Voices enter one by one over the first eight bars.
-// Runs until stopped.
-size 8 9
-root 55.0
+// Acid jazz on boustro's acid set, with the harmony painted in colour.
+// Every tuned row starts on ROOT, crosses the red key column and steps into the big coloured
+// block. That step moves the pitch by the difference in hue, in fifths, which makes the root
+// of the chord. The hue also picks the scale, so the colour of the block is the chord:
+//   magenta 11 Am7, purple 10 Dm7, 9 G7, 8 Cmaj7, 7 Fmaj7.
+// The bottom row repaints the block at every bar. Pause and repaint it yourself to hear another chord.
+// The yellow block is the drums. When it turns green they stop for a two-bar break, all but the hat.
+// The rhythm works against all this. Every voice has its own list of note lengths, with triplets,
+// fives and rolls, and the lists have different totals, so the parts drift against each other.
+// Voices enter one by one over the first eight bars. Runs until stopped.
+size 6 10
+root 41.25
 bpm 126
 seed 23
 let bar t/(beat*4)
-let chord seq(bar,0,3,6,2)
 let in(from) bar>=from
-let break 1-(bar%16>=14)
+let mode seq(11-h,5,1,4,0,3)
+let lift wrap(f*7,0,11)<wrap(h*7,0,11)
+let up(step) octaves(step,mode)+lift
+let low seq(n,0,2,4,5,7,4,2,-1,0,4,7,9,8,6,4,1)
+let tune seq(n,4,6,7,8,6,4,2,4,8,9,8,6,7,4,2)
+let pad seq(n,2,6,4,8,6,2)
+let comp seq(n*3+bar,2,6,4,8,6)
+let fall seq(n,4,2,0,-2,-3)
 instrument bass "acid/boustroAccent303.scsyndef" "boustroAccent303" persistent {
   freq freq
   gate open
   out out 0
-  param level amp 0.0 0.22 40000
+  param level amp 0.0 0.5 40000
   param hit t_hit 1.0 1.0 0
   param accent t_accent 0.0 1.0 0
   param slide slide 0.0 0.3 0
@@ -28,15 +37,18 @@ instrument lead "acid/acidOto3091.scsyndef" "acidOto3091" gated {
   gate gate
   length i_boustroHold
   out out 0
-  param level amp 0.0 0.2 0
+  param level amp 0.0 0.14 0
   param place pan -1.0 1.0 40000
+  param sweep filterRange 0.0 3.0 54000
+  param glide lagTime 0.0 0.12 20000
 }
 instrument long "acid/boustroHotrod309.scsyndef" "boustroHotrod309" gated {
   freq freq
   gate gate
   length i_boustroHold
   out out 0
-  param level amp 0.0 0.1 0
+  param level amp 0.0 0.3 0
+  param soft attack 0.0 0.2 40000
   param place pan -1.0 1.0 22000
 }
 instrument stab "acid/fmBass.scsyndef" "fmBass" oneshot {
@@ -44,20 +56,23 @@ instrument stab "acid/fmBass.scsyndef" "fmBass" oneshot {
   out out 0
   param level amp 0.0 0.2 0
   param ring rel 0.1 1.2 12000
-  param place pan -1.0 1.0 46000
+  param ratio modRatio 2.0 2.0 0
+  param bright modIndex 0.0 500.0 40000
+  param grit modFB 0.0 0.4 8000
 }
 instrument kick "acid/kick_oto309.scsyndef" "kick_oto309" oneshot {
   out out 0
-  param level amp 0.0 0.5 0
+  param level amp 0.0 0.38 0
 }
 instrument snare "acid/snareOto309.scsyndef" "snareOto309" oneshot {
   freq freq
   out out 0
-  param level amp 0.0 0.3 0
+  param level amp 0.0 0.24 0
+  param snap att 0.005 0.05 12000
 }
 instrument hat "acid/hihatElectro.scsyndef" "hihatElectro" oneshot {
   out out 0
-  param level amp 0.0 0.2 0
+  param level amp 0.0 0.3 0
   param ring rel 0.03 0.4 0
   param place pan -1.0 1.0 32768
 }
@@ -68,26 +83,30 @@ instrument clap "acid/clapOto309.scsyndef" "clapOto309" oneshot {
 instrument tom "acid/sosTom.scsyndef" "sosTom" oneshot {
   freq freq
   out out 0
-  param level amp 0.0 0.5 0
+  param level amp 0.0 0.02 0
+  param body drumModeAmp 2.0 2.0 0
+  param stick stickRel 0.002 0.002 0
   param place pan -1.0 1.0 32768
 }
 walker bass 0 0 E FREE bass
 walker lead 0 1 E FREE lead
 walker long 0 2 E FREE long
 walker stab 0 3 E FREE stab
-walker kick 0 4 E FREE kick
-walker snare 0 5 E FREE snare
-walker hat 0 6 E FREE hat
-walker clap 0 7 E FREE clap
-walker tom 0 8 E FREE tom
+walker tom 0 4 E FREE tom
+walker kick 0 5 E FREE kick
+walker snare 0 6 E FREE snare
+walker hat 0 7 E FREE hat
+walker clap 0 8 E FREE clap
+walker chords 0 9 E FREE
 grid {
-  ROOT OCT(octaves(chord+seq(n,0,2,4,5,7,4,2,-1,0,4,7,9,8,6,4,1),5)) FIFTH(fifths(chord+seq(n,0,2,4,5,7,4,2,-1,0,4,7,9,8,6,4,1),5)) SET(accent,every(3,n)*65535) SET(slide,chance(35)*26000) PLAY(seq(n,beat,beat,beat*2/3,beat/3,beat,beat/2,beat/2,beat*2/3,beat/3,beat*3/4,beat/4)) . .
-  ROOT OCT(3+octaves(chord+seq(n,4,6,7,8,6,4,2,4,8,9,8,6,7,4,2),5)) FIFTH(fifths(chord+seq(n,4,6,7,8,6,4,2,4,8,9,8,6,7,4,2),5)) SET(level,in(4)*(chance(86)*(30000+every(4,n)*20000+rand(9000)))) SET(place,fold(n*5000,14000,52000)) PLAY(seq(n,beat*2/3,beat/3,beat*2/3,beat/3,beat,beat/3,beat/3,beat/3,beat/2,beat*3/2,beat/5,beat/5,beat/5,beat*2/5)) . .
-  ROOT OCT(2+octaves(chord+seq(n,2,6,4,8,6,2),5)) FIFTH(fifths(chord+seq(n,2,6,4,8,6,2),5)) SET(level,in(8)*break*34000) PLAY(seq(n,beat*3,beat*5/2,beat*3/2,beat*4,beat*2,beat*3/2)) . . .
-  ROOT OCT(2+octaves(chord+seq(n*3+bar,2,6,4,8,6),5)) FIFTH(fifths(chord+seq(n*3+bar,2,6,4,8,6),5)) SET(level,in(6)*(euclid(5,13,n)*36000+chance(12)*14000)) SET(ring,4000+rand(22000)) PLAY(seq(n,beat/2,beat/4,beat*3/4,beat/2,beat/3,beat/3,beat/3)) . .
-  SET(level,in(2)*break*seq(n,60000,0,38000,56000,0,30000,50000,22000,58000,0,0,44000,26000)) PLAY(seq(n,beat*3/4,beat/4,beat*3/4,beat/2,beat/4,beat*3/8,beat*3/8,beat/4,beat/2,beat/8,beat/8,beat*3/4,beat/4)) . . . . . .
-  ROOT OCT(1) SET(level,in(3)*break*(seq(n,0,54000,0,9000,50000,6000,0,58000,12000,0,46000)+chance(20)*8000)) PLAY(seq(n,beat,beat*3/4,beat/4,beat/2,beat/2,beat/6,beat/6,beat/6,beat*3/4,beat/4,beat)) . . . .
-  SET(level,in(1)*(9000+every(seq(bar,3,4,5,2),n)*20000+rand(8000))) SET(ring,chance(8)*50000+rand(9000)) SET(place,rand(65536)) PLAY(beat/seq(n,4,4,8,8,8,8,6,6,6,3,5,5,5,5,5,4,2,12,12,12,12,12,12,4)) . . . .
-  SET(level,in(5)*break*seq(n,50000,0,0,40000,0)) PLAY(seq(n,beat*2,beat*5/4,beat*3/4,beat*3/2,beat)) . . . . . .
-  ROOT OCT(1+octaves(chord+seq(n,4,2,0,-2,-3),5)) FIFTH(fifths(chord+seq(n,4,2,0,-2,-3),5)) SET(level,in(7)*(bar%4==3)*(22000+rand(30000))) SET(place,ramp(n,5,8000,57000)) PLAY(seq(n,beat/5,beat/5,beat/5,beat/5,beat/5,beat/3,beat/3,beat/3,beat/2,beat/2)) . .
+  ROOT [0.1]SET(accent,every(3,n)*65535) [11.1]FIFTH(fifths(low,mode)) [11.1]OCT(up(low)) [11.1]SET(slide,chance(35)*26000) [11.1]PLAY(seq(n,beat,beat,beat*2/3,beat/3,beat,beat/2,beat/2,beat*2/3,beat/3,beat*3/4,beat/4))
+  ROOT [0.1]SET(level,in(4)*chance(86)*(30000+every(4,n)*16000+rand(9000))) [11.1]FIFTH(fifths(tune,mode)) [11.1]OCT(3+up(tune)) [11.1]SET(place,fold(n*5000,14000,52000)) [11.1]PLAY(seq(n,beat*2/3,beat/3,beat*2/3,beat/3,beat,beat/3,beat/3,beat/3,beat/2,beat*3/2,beat/5,beat/5,beat/5,beat*2/5))
+  ROOT [0.1]SET(level,in(8)*40000) [11.1]FIFTH(fifths(pad,mode)) [11.1]OCT(2+up(pad)) [11.1]SET(place,fold(n*9000,12000,54000)) [11.1]PLAY(seq(n,beat*3,beat*5/2,beat*3/2,beat*4,beat*2,beat*3/2))
+  ROOT [0.1]SET(level,in(6)*(euclid(5,13,n)*36000+chance(12)*14000)) [11.1]FIFTH(fifths(comp,mode)) [11.1]OCT(2+up(comp)) [11.1]SET(ring,4000+rand(22000)) [11.1]PLAY(seq(n,beat/2,beat/4,beat*3/4,beat/2,beat/3,beat/3,beat/3))
+  ROOT [0.1]SET(level,in(7)*(bar%4==3)*(22000+rand(30000))) [11.1]FIFTH(fifths(fall,mode)) [11.1]OCT(1+up(fall)) [11.1]SET(place,ramp(n,5,8000,57000)) [11.1]PLAY(seq(n,beat/5,beat/5,beat/5,beat/5,beat/5,beat/3,beat/3,beat/3,beat/2,beat/2))
+  . [3.1]SET(level,in(2)*(h==3)*seq(n,60000,0,38000,56000,0,30000,50000,22000,58000,0,0,44000,26000)) [3.1]PLAY(seq(n,beat*3/4,beat/4,beat*3/4,beat/2,beat/4,beat*3/8,beat*3/8,beat/4,beat/2,beat/8,beat/8,beat*3/4,beat/4)) [3.1]. [3.1]. [3.1].
+  ROOT [3.1]SET(level,in(3)*(h==3)*(seq(n,0,54000,0,9000,50000,6000,0,58000,12000,0,46000)+chance(20)*7000)) [3.1]OCT(2) [3.1]PLAY(seq(n,beat,beat*3/4,beat/4,beat/2,beat/2,beat/6,beat/6,beat/6,beat*3/4,beat/4,beat)) [3.1]. [3.1].
+  . [3.1]SET(level,in(1)*(9000+every(seq(bar,3,4,5,2),n)*20000+rand(8000))/(1+(h!=3))) [3.1]SET(ring,chance(8)*50000+rand(9000)) [3.1]SET(place,rand(65536)) [3.1]PLAY(beat/seq(n,4,4,8,8,8,8,6,6,6,3,5,5,5,5,5,4,2,12,12,12,12,12,12,4)) [3.1].
+  . [3.1]SET(level,in(5)*(h==3)*seq(n,50000,0,0,40000,0)) [3.1]PLAY(seq(n,beat*2,beat*5/4,beat*3/4,beat*3/2,beat)) [3.1]. [3.1]. [3.1].
+  FLOOD(2,0,seq(bar,11,10,9,8,7,10,9,11),1) FLOOD(1,5,seq(bar%16>=14,3,5),1) REST(beat*4) . . .
 }
