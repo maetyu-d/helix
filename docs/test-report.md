@@ -126,6 +126,10 @@ The test found two display faults, both fixed: the strip kept an old synth count
 
 The opt-in live check (`HELIX_LIVE_PORT=57111 helix_tests live`) passed on scsynth 3.14.1: 8 notes started, 8 ended by themselves, none late. On the same server a definition that ignores `gate` and ends only from the `length` binding also ended all 8 of 8 notes. Both loaded their definitions as bytes. `examples/live/acid.hlx` ran for eight seconds on the same server from the command line: 104 notes started, none late, no server errors. It uses a persistent bass, a lead with a `length` binding and three drums without `freq`. Whether the user heard it is not recorded.
 
+`examples/live/acidjazz.hlx` ran for sixteen bars on the same server: 1309 notes started, none late, no server errors. Whether the user heard it is not recorded.
+
+`scale.hlx` was heard before the `octaves` fix, so what was heard then had most steps in the wrong octave. It has not been played since.
+
 Under the address sanitiser with four cases running at once, `breakpoints` failed once (it stopped one instruction early) and `timestep_run_and_pause` failed once on an earlier day. Neither failed again: `breakpoints` then passed 22 runs in a row, 14 of them with other cases running beside it. The cause is not known.
 
 Run by hand the same day from the command line, against scsynth playing into a silent virtual device. These projects are not kept in the repository.

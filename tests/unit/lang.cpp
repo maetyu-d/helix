@@ -1,6 +1,7 @@
 #include <fstream>
 #include <random>
 
+#include "helix/tuning.hpp"
 #include "../support.hpp"
 #include "helix/text.hpp"
 
@@ -204,11 +205,21 @@ TEST(expr, ramp_bounce) {
   CHECK(!verifyExpr({{{ExprOpCode::Push, 1}, {ExprOpCode::Bounce, 0}}, false}));
 }
 TEST(expr, scale_steps) {
-  // Semitones of step i, as 7 per fifth and 12 per octave.
+  // Semitones of step i. Pitch folds the fifths into one octave, so they count modulo 12.
   const auto semitones = [](int step, int mode) {
     const std::string args = "(" + std::to_string(step) + "," + std::to_string(mode) + ")";
-    return eval("fifths" + args) * 7 + eval("octaves" + args) * 12;
+    return ((eval("fifths" + args) * 7) % 12 + 12) % 12 + eval("octaves" + args) * 12;
   };
+  // The real frequencies rise step by step through two octaves of a minor scale.
+  double last = 0;
+  for (int i = -7; i < 8; ++i) {
+    const std::string args = "(" + std::to_string(i) + ",5)";
+    const auto hz = frequency(440.0, eval("fifths" + args), eval("octaves" + args));
+    REQUIRE(hz.has_value());
+    CHECK(*hz > last);
+    last = *hz;
+  }
+  CHECK_NEAR(*frequency(440.0, eval("fifths(7,5)"), eval("octaves(7,5)")), 880.0, 1e-9);
   const int major[7] = {0, 2, 4, 5, 7, 9, 11}, minor[7] = {0, 2, 3, 5, 7, 8, 10}, dorian[7] = {0, 2, 3, 5, 7, 9, 10};
   for (int i = -14; i < 21; ++i) {
     const int r = ((i % 7) + 7) % 7, q = (i - r) / 7;

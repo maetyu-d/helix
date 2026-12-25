@@ -579,18 +579,22 @@ int32_t bounce(int32_t index, int32_t steps) {
 }
 // A step of the seven-note scale as fifths and octaves from its first note. Step 0 of every
 // mode is 0,0. Mode 0 is major; each further mode starts one step higher in the major scale.
+// Pitch folds the fifths into one octave above the root, so the seven steps of an octave
+// already rise in order and the octave count is only the whole octaves of the step.
 struct ScaleStep { int64_t fifths, octaves; };
 ScaleStep majorStep(int64_t step) {
-  static constexpr int fifths[7] = {0, 2, 4, -1, 1, 3, 5}, octaves[7] = {0, -1, -2, 1, 0, -1, -2};
+  static constexpr int fifths[7] = {0, 2, 4, -1, 1, 3, 5};
   int64_t r = step % 7, q = step / 7;
   if (r < 0) { r += 7; --q; }
-  return {fifths[r], octaves[r] + q};
+  return {fifths[r], q};
 }
 ScaleStep scaleStep(int32_t degree, int32_t mode) {
   int64_t m = mode % 7;
   if (m < 0) m += 7;
   const ScaleStep at = majorStep(static_cast<int64_t>(degree) + m), base = majorStep(m);
-  return {at.fifths - base.fifths, at.octaves - base.octaves};
+  int64_t q = degree / 7;
+  if (degree % 7 < 0) --q;
+  return {at.fifths - base.fifths, q};
 }
 }  // namespace
 

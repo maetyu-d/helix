@@ -37,6 +37,7 @@ Choices made where the specification was silent or allowed several readings.
 - Asset paths containing `*`, `?` or `[` are rejected because scsynth expands them.
 - Resume waits until 10 ms after the last scheduled time. Every open gated voice restarts, one-shots never do.
 - Definitions are sent as bytes with `/d_recv`. Above 8192 bytes the message goes by path with `/d_load`, because macOS can refuse loopback datagrams over 9216 bytes.
+- `octaves(STEP,MODE)` first returned the octave of unfolded fifths, which put most steps in the wrong octave because pitch folds fifths. It now returns the whole octaves of the step. Pieces written with the old values sound different.
 - The `freq` binding is optional, for unpitched definitions. The spec required it.
 - The `length` binding and the `persistent` lifetime are additions to the spec. The release message is still sent when a length was given. A note's length is not stored in snapshots or traces, so their formats are unchanged.
 - A persistent node that has been silent for the watchdog time is freed quietly.

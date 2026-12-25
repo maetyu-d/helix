@@ -104,7 +104,7 @@ Arguments and `{expr}` cells use 32-bit wrapping integers with C precedence: `?:
 | `clamp(V,LOW,HIGH)` | V kept between LOW and HIGH. HIGH wins if LOW is above it |
 | `ramp(I,N,FROM,TO)` | FROM on step 0, TO on step N-1, evenly spaced between, then again from FROM. FROM if N is below 2 |
 | `bounce(I,N)` | Counts 0 up to N-1 and back down to 0, without repeating either end. 0 if N is below 2 |
-| `fifths(STEP,MODE)` `octaves(STEP,MODE)` | The fifths and octaves that reach a step of a seven-note scale from its first note. Steps count from 0 and may be negative or above 6 |
+| `fifths(STEP,MODE)` `octaves(STEP,MODE)` | The fifths and octaves that reach a step of a seven-note scale from its first note. Steps count from 0 and may be negative or above 6. Because pitch folds fifths into one octave, `octaves` is the whole octaves in STEP: 0 for steps 0-6, 1 for 7-13, -1 for -7 to -1 |
 | `wrap(V,LOW,HIGH)` | V carried round from HIGH back to LOW, both included. LOW if HIGH is below it |
 | `fold(V,LOW,HIGH)` | V turned back at LOW and HIGH, so it runs up and down between them. LOW if HIGH is not above it |
 
